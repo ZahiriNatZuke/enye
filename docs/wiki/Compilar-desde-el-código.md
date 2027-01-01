@@ -9,6 +9,8 @@
 - Visual Studio Build Tools con «Desarrollo para el escritorio con C++» (el enlazador de MSVC, el compilador de
   recursos y un SDK de Windows).
 - Para abrir la ventana de configuración: el runtime WebView2. Node.js solo hace falta para `scripts/check-repo.mjs`.
+- [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows) (`pwsh`)
+  para los scripts de `scripts\`. Windows trae el antiguo Windows PowerShell, que es otro programa.
 
 No hay paquetes de npm: la ventana de configuración es HTML, CSS y JavaScript sin más, incrustados al compilar.
 

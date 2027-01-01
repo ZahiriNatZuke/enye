@@ -23,8 +23,11 @@ Windows SmartScreen may warn the first time because the programs have no paid co
 ## Portable mode
 
 The zip is portable. It contains an empty file named `portable`; while that file is next to `enye.exe`, Enye keeps its
-settings in a `data` folder in the same place. You can carry the whole folder on a USB drive and nothing is written to
-the computer's profile.
+settings in a `data` folder in the same place, together with the cache of the settings window (`data\webview`, safe
+to delete). You can carry the whole folder on a USB drive and nothing is written to the computer's profile.
+
+Keep the folder somewhere only you can write to, such as your own profile or your own drive: whoever can replace
+`enye.exe` there decides what runs.
 
 Delete the `portable` file if you prefer the settings in your Windows profile (`%APPDATA%\Enye`). Settings do not move
 on their own: copy `config.json` from one folder to the other if you switch.
@@ -32,8 +35,9 @@ on their own: copy `config.json` from one folder to the other if you switch.
 ## Start with Windows
 
 Open **Settings** from the tray icon and turn on **General → Start with Windows**. It adds one entry for your user
-(`HKCU\...\Run`, value `Enye`) that points at the folder where `enye.exe` is now. If you move the folder, turn the
-switch off and on again.
+(`HKCU\...\Run`, value `Enye`) that points at the folder where `enye.exe` is now. If you move the folder, the switch
+shows off again: turn it on from the new place. From a removable or network drive the switch is not available, because
+that path could later hold a different program.
 
 ## Update
 

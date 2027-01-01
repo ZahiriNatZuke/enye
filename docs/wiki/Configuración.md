@@ -38,7 +38,7 @@ Las teclas de puntuación se nombran por su posición en un teclado de EE. UU.
 | --- | --- |
 | Posición de la barra | Uno de nueve sitios en el monitor de la ventana en la que escribes |
 | Ordenar por uso | Ofrece primero los caracteres que más eliges |
-| Empezar por la izquierda | Con las flechas, la selección empieza en el primer carácter en vez de en el centro |
+| Empezar por la izquierda | Al abrir la barra con una flecha, la selección empieza en el primer carácter en vez de en el centro. Solo cuenta cuando la tecla de activación incluye las flechas |
 | Mostrar el código Unicode | Muestra el código del carácter seleccionado debajo de la barra |
 
 ## Juegos y aplicaciones
@@ -49,8 +49,12 @@ La detección de juegos, tus propias carpetas de juegos y las aplicaciones en la
 ## Acerca de
 
 La versión, la carpeta donde se guarda la configuración e **Importar de PowerToys**, que aparece cuando en el equipo
-hay una configuración de Quick Accent. Importar reemplaza la tecla, los retardos, la posición, los conjuntos y las
-aplicaciones excluidas que tengas, así que pregunta antes de hacerlo.
+hay una configuración de Quick Accent. Importar reemplaza la tecla, los retardos, la posición, los conjuntos, las
+aplicaciones excluidas y las opciones de la barra y de juegos que tengas, así que pregunta antes de hacerlo, y
+**Deshacer** las devuelve mientras sigas en la página.
+
+Quitar una entrada de una lista (una aplicación excluida, una carpeta de juegos, uno de tus caracteres) también se
+puede deshacer ahí mismo.
 
 ## El fichero de configuración
 

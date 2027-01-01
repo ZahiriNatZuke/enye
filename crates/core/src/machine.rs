@@ -93,9 +93,11 @@ pub struct Settings {
 #[derive(Debug, PartialEq, Eq)]
 enum State {
     Idle,
-    /// An eligible letter is held and already typed.
+    /// An eligible letter is held and already typed. `upper` is how it was typed: the case is
+    /// decided by Shift and Caps Lock at that moment, not when the trigger arrives.
     Armed {
         letter: u32,
+        upper: bool,
     },
     /// The trigger was swallowed; the bar appears when the timer fires.
     Pending {
@@ -149,6 +151,25 @@ impl Machine {
         ev.down && !ev.mods.blocking && matches!(self.state, State::Armed { .. }) && self.is_trigger(ev.key.vk)
     }
 
+    /// This key-down would start the wait of "just hold the letter". Lets the caller ask the system
+    /// first, before any repeat of the letter is swallowed.
+    pub fn would_arm_hold(&self, ev: &KeyEvent, src: &dyn Source) -> bool {
+        let held_already = matches!(self.state, State::Armed { letter, .. } if letter == ev.key.vk);
+        self.hold_mode() && ev.down && !self.active() && !held_already && !ev.mods.blocking && src.has(ev.key.vk)
+    }
+
+    /// Goes back to idle if the armed letter is no longer held: its key-up never arrived (the hook
+    /// was removed by Windows, or the focus went to a window that hides its keys).
+    pub fn forget_released(&mut self, is_down: &dyn Fn(u32) -> bool) -> Vec<Action> {
+        match self.state {
+            State::Armed { letter, .. } if !is_down(letter) => {
+                self.state = State::Idle;
+                vec![Action::Timer(None)]
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// Forgets everything without effects (the hook is being removed).
     pub fn reset(&mut self) {
         self.state = State::Idle;
@@ -191,7 +212,10 @@ impl Machine {
     fn arm(&mut self, ev: &KeyEvent, src: &dyn Source, actions: &mut Vec<Action>) {
         let eligible = !ev.mods.blocking && src.has(ev.key.vk);
         self.state = if eligible {
-            State::Armed { letter: ev.key.vk }
+            State::Armed {
+                letter: ev.key.vk,
+                upper: ev.mods.shift != ev.mods.caps,
+            }
         } else {
             State::Idle
         };
@@ -231,6 +255,12 @@ impl Machine {
     pub fn on_key(&mut self, ev: KeyEvent, src: &dyn Source) -> Step {
         let vk = ev.key.vk;
         if is_shift(vk) || vk == VK_CAPITAL {
+            // Shift let go: from now on it means "backwards", even if the gesture began in upper case.
+            if is_shift(vk) && !ev.down {
+                if let State::Pending { shift_at_start, .. } | State::Open { shift_at_start, .. } = &mut self.state {
+                    *shift_at_start = false;
+                }
+            }
             return Step::pass();
         }
 
@@ -269,10 +299,10 @@ impl Machine {
                 Step { swallow: false, actions }
             }
 
-            State::Armed { letter } => {
+            State::Armed { letter, upper } => {
                 if vk == letter {
                     if ev.down {
-                        self.state = State::Armed { letter };
+                        self.state = State::Armed { letter, upper };
                         return Step {
                             swallow: self.hold_mode(),
                             actions,
@@ -284,14 +314,14 @@ impl Machine {
                     return Step { swallow: false, actions };
                 }
                 if !ev.down {
-                    self.state = State::Armed { letter };
+                    self.state = State::Armed { letter, upper };
                     return Step::pass();
                 }
                 if self.is_trigger(vk) && !ev.mods.blocking {
                     self.state = State::Pending {
                         letter,
                         trigger: ev.key,
-                        upper: ev.mods.shift != ev.mods.caps,
+                        upper,
                         shift_at_start: ev.mods.shift,
                     };
                     self.swallowed.push((vk, ev.time));
@@ -411,16 +441,16 @@ impl Machine {
     }
 
     /// The timer fired. `is_down` tells whether a key is physically held right now.
-    pub fn tick(&mut self, now: u64, mods: Mods, is_down: &dyn Fn(u32) -> bool, src: &dyn Source) -> Vec<Action> {
+    pub fn tick(&mut self, mods: Mods, is_down: &dyn Fn(u32) -> bool, src: &dyn Source) -> Vec<Action> {
         match std::mem::replace(&mut self.state, State::Idle) {
             State::Idle => vec![Action::Timer(None)],
 
-            State::Armed { letter } => {
+            State::Armed { letter, upper } => {
                 if !self.hold_mode() {
-                    self.state = State::Armed { letter };
+                    self.state = State::Armed { letter, upper };
                     return vec![Action::Timer(None)];
                 }
-                let chars = src.chars(letter, mods.shift != mods.caps);
+                let chars = src.chars(letter, upper);
                 if !is_down(letter) || mods.blocking || chars.is_empty() {
                     return vec![Action::Timer(None)];
                 }
@@ -478,8 +508,8 @@ impl Machine {
                     };
                     return Vec::new();
                 }
-                // The key-up was lost (focus went to a window that hides its keys).
-                self.quiet = Some((letter, now));
+                // The key-up was lost (focus went to a window that hides its keys). The letter is no
+                // longer held, so there are no repeats to silence: the next press is a new one.
                 vec![Action::Hide, Action::Timer(None)]
             }
         }
@@ -632,7 +662,7 @@ mod tests {
             assert!(self.timer.is_some(), "no timer is running");
             self.now += u64::from(self.timer.unwrap());
             let down = self.down.clone();
-            let actions = self.m.tick(self.now, self.mods(), &|vk| down.contains(&vk), &Table);
+            let actions = self.m.tick(self.mods(), &|vk| down.contains(&vk), &Table);
             self.apply(actions);
         }
 
@@ -888,6 +918,98 @@ mod tests {
         assert!(!s.press(VK_SPACE), "a stale swallowed key does not eat the next press");
         assert!(!s.press(N));
         assert_eq!(s.text, "n n");
+    }
+
+    #[test]
+    fn letter_pressed_again_right_after_a_lost_key_up_is_typed() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(N);
+        s.press(VK_SPACE);
+        s.fire();
+        s.down.clear();
+        s.fire();
+        assert!(s.bar.is_none());
+        assert!(!s.press(N), "the letter is not held any more: this is a new press, not a repeat");
+        assert_eq!(s.text, "nn");
+    }
+
+    #[test]
+    fn case_is_decided_when_the_letter_is_typed() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(VK_LSHIFT);
+        s.press(N);
+        s.release(VK_LSHIFT);
+        s.press(VK_SPACE);
+        s.fire();
+        assert_eq!(s.selected(), Some("Ñ"), "the letter on screen is upper case, so are its variants");
+        s.release(N);
+        assert_eq!(s.text, "Ñ");
+
+        let mut s = Sim::new(Trigger::Hold);
+        s.press(VK_LSHIFT);
+        s.press(A);
+        s.release(VK_LSHIFT);
+        s.fire();
+        assert_eq!(s.bar.as_ref().map(|(chars, _)| chars[0].as_str()), Some("Á"));
+    }
+
+    #[test]
+    fn shift_released_and_pressed_again_moves_backwards() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(VK_LSHIFT);
+        s.press(A);
+        s.press(VK_SPACE);
+        s.fire();
+        s.release(VK_SPACE);
+        let first = s.selected().map(str::to_string);
+        s.press(VK_SPACE);
+        s.release(VK_SPACE);
+        assert_ne!(
+            s.selected().map(str::to_string),
+            first,
+            "Shift held since the start still moves forwards"
+        );
+        s.release(VK_LSHIFT);
+        s.press(VK_LSHIFT);
+        s.press(VK_SPACE);
+        assert_eq!(s.selected().map(str::to_string), first, "a fresh Shift means backwards");
+    }
+
+    #[test]
+    fn hold_mode_tells_when_a_press_would_start_the_wait() {
+        let mut s = Sim::new(Trigger::Hold);
+        let event = |vk, mods| KeyEvent {
+            key: Key {
+                vk,
+                scan: 0,
+                extended: false,
+            },
+            down: true,
+            time: 0,
+            mods,
+        };
+        assert!(s.m.would_arm_hold(&event(A, Mods::default()), &Table));
+        assert!(
+            !s.m.would_arm_hold(&event(X, Mods::default()), &Table),
+            "no characters for this key"
+        );
+        s.press(A);
+        assert!(
+            !s.m.would_arm_hold(&event(A, Mods::default()), &Table),
+            "a repeat of the held letter"
+        );
+        assert!(!Sim::new(Trigger::Space).m.would_arm_hold(&event(A, Mods::default()), &Table));
+    }
+
+    #[test]
+    fn armed_letter_that_is_no_longer_held_is_forgotten() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(N);
+        assert!(!s.m.idle());
+        assert!(s.m.forget_released(&|_| true).is_empty(), "still held: nothing changes");
+        assert!(!s.m.idle());
+        s.m.forget_released(&|_| false);
+        assert!(s.m.idle());
     }
 
     #[test]

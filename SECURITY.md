@@ -33,6 +33,7 @@ Only the latest published version receives fixes.
 
 - The resident program (`enye.exe`) never uses the network, is never elevated and does not store or log typed keys.
 - It only opens other processes to read the path of their executable.
-- With a game or an excluded application in front, its keyboard hook is removed.
+- With a recognised game or an excluded application in front, its keyboard hook is removed. In any other program in
+  exclusive full screen the hook stays and the bar does not open.
 
 A behaviour that breaks one of these is a security problem and is welcome as a report.

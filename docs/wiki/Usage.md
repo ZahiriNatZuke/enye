@@ -44,3 +44,6 @@ Double-click opens the settings.
 | `enye.exe --check-game <path to an exe>` | Prints whether that program would count as a game or an excluded application |
 | `enye.exe --version` | Prints the version |
 | `enye.exe --selftest [space\|arrows]` | For developers: types into a small window of its own and checks the result |
+
+Enye is a windowed program, so a terminal does not wait for it. In PowerShell, add `| Out-Host` to the options that
+print something (`.\enye.exe --version | Out-Host`) so the answer arrives before the prompt comes back.

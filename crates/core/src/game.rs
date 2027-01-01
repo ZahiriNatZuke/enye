@@ -17,6 +17,9 @@ pub const LIBRARY_MARKERS: &[&str] = &[
     "\\battle.net\\games\\",
 ];
 
+/// Programs that live inside a library folder and are not games: the launcher and the editor.
+const NOT_GAMES: &[&str] = &["\\epic games\\launcher\\", "\\epic games\\ue_"];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
     Allow,
@@ -83,7 +86,8 @@ pub fn classify(cfg: &Config, known_games: &HashSet<String>, exe_path: &str) -> 
             }
             path.starts_with(&folder)
         });
-        if in_user_folder || LIBRARY_MARKERS.iter().any(|m| path.contains(m)) {
+        let in_library = LIBRARY_MARKERS.iter().any(|m| path.contains(m)) && !NOT_GAMES.iter().any(|m| path.contains(m));
+        if in_user_folder || in_library {
             return Verdict::GameFolder;
         }
     }
@@ -126,6 +130,15 @@ mod tests {
         assert_eq!(v(r"d:\other\shooter.EXE"), Verdict::WindowsGame);
         assert_eq!(v(r"E:\SteamLibrary\steamapps\common\Game\game.exe"), Verdict::GameFolder);
         assert_eq!(v(r"D:\MyGames\Thing\thing.exe"), Verdict::GameFolder);
+        assert_eq!(v(r"C:\Program Files\Epic Games\Racer\Racer.exe"), Verdict::GameFolder);
+        assert_eq!(
+            v(r"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"),
+            Verdict::Allow
+        );
+        assert_eq!(
+            v(r"C:\Program Files\Epic Games\UE_5.4\Engine\Binaries\Win64\UnrealEditor.exe"),
+            Verdict::Allow
+        );
         assert_eq!(v(r"D:\MyGamesOther\thing.exe"), Verdict::Allow);
         assert_eq!(v(r"C:\Program Files\Steam\steam.exe"), Verdict::Allow);
         assert_eq!(v(r"C:\Program Files\Microsoft VS Code\Code.exe"), Verdict::Allow);

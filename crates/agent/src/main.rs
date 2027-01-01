@@ -8,6 +8,9 @@ mod win;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if !args.is_empty() {
+        win::attach_parent_console();
+    }
     let code = match args.first().map(String::as_str) {
         None => app::run(),
         Some("--version") => {

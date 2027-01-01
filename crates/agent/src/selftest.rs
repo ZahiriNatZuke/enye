@@ -341,8 +341,8 @@ pub fn run(mode: Option<&str>) -> i32 {
         let times = app::hook_times();
         let (decision, send, chain) = (times.decision_micros / 1000, times.send_micros / 1000, times.chain_micros / 1000);
         println!(
-            "INFO  slowest step, in ms: Enye deciding {decision}, sending keys {send}, other keyboard listeners {chain}, whole key {}",
-            t.slowest_send_ms
+            "INFO  slowest step, in ms: reaching Enye {}, Enye deciding {decision}, sending keys {send}, other keyboard listeners {chain}, whole key {}",
+            times.arrival_ms, t.slowest_send_ms
         );
         t.check("Enye decides on a key without waiting", decision < 40, format!("{decision} ms"));
         if t.slowest_send_ms >= 100 {

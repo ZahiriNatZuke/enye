@@ -379,6 +379,8 @@ extern "system" {
     pub fn GetModuleHandleW(name: *const u16) -> HANDLE;
     pub fn GetTickCount64() -> u64;
     pub fn Sleep(ms: u32);
+    fn GetStdHandle(which: u32) -> HANDLE;
+    fn AttachConsole(process: u32) -> i32;
     pub fn GetUserDefaultUILanguage() -> u16;
     pub fn GetCurrentProcess() -> HANDLE;
     pub fn K32GetProcessMemoryInfo(process: HANDLE, counters: *mut PROCESS_MEMORY_COUNTERS_EX, size: u32) -> i32;
@@ -403,6 +405,20 @@ extern "system" {
 #[link(name = "ntdll")]
 extern "system" {
     pub fn RtlGetVersion(info: *mut OSVERSIONINFOW) -> i32;
+}
+
+/// Lets the command-line options answer in the terminal they were typed in: a windowed program
+/// has no console of its own. Output already sent to a file or a pipe is left alone.
+pub fn attach_parent_console() {
+    const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    // SAFETY: plain calls without pointers.
+    unsafe {
+        let output = GetStdHandle(STD_OUTPUT_HANDLE);
+        if output == 0 || output == -1 {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
 }
 
 pub fn now() -> u64 {

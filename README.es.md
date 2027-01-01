@@ -15,9 +15,10 @@ y sin gastar procesador en reposo, y se aparta solo cuando hay un juego en prime
 - **Mantén una letra y pulsa Espacio** (o las flechas, o sigue manteniéndola): sale una barra con las variantes.
   Muévete con Espacio o las flechas y suelta la letra para escribir la elegida. `Esc` cancela.
 - **Teclear rápido no da sorpresas.** Si solo estabas escribiendo «n» y un espacio, sale exactamente eso y en ese orden.
-- **Un modo juego que funciona.** Enye retira del todo su escucha del teclado mientras hay un juego delante. Reconoce
-  los juegos que Windows conoce, lo instalado en las bibliotecas habituales (Steam, Epic, GOG, Xbox, Riot, Ubisoft, EA,
-  Battle.net), la pantalla completa exclusiva y las aplicaciones y carpetas que añadas.
+- **Un modo juego que funciona.** Mientras hay un juego delante, Enye retira del todo su escucha del teclado. Reconoce
+  los juegos que conoce Windows, lo instalado en las bibliotecas habituales (Steam, Epic, GOG, Xbox, Riot, Ubisoft, EA)
+  y las aplicaciones y carpetas que añadas. En cualquier otro programa que tome la pantalla completa exclusiva, la
+  barra simplemente no se abre.
 - **Tus propios caracteres.** Ocho conjuntos incluidos (español, portugués, francés, alemán, italiano, catalán, monedas
   y símbolos) y cualquier carácter que quieras añadir a cualquier tecla.
 - **Una ventana de configuración con el aspecto de Windows 11**, en español e inglés, clara y oscura.
@@ -56,8 +57,11 @@ Cada versión se firma sin clave privada: el zip lleva una atestación de proced
 de este repositorio. Para comprobar una descarga:
 
 ```powershell
-(Get-FileHash Enye-0.1.0-portable-x64.zip -Algorithm SHA256).Hash.ToLower()   # compáralo con SHA256SUMS
-gh attestation verify Enye-0.1.0-portable-x64.zip --repo ZahiriNatZuke/enye   # requiere GitHub CLI con sesión
+$v = '0.1.1'   # la versión que descargaste
+(Get-FileHash "Enye-$v-portable-x64.zip" -Algorithm SHA256).Hash.ToLower()   # compáralo con SHA256SUMS
+# Con GitHub CLI y la sesión iniciada: construido por el flujo de publicación de este repositorio, desde ese tag
+gh attestation verify "Enye-$v-portable-x64.zip" --repo ZahiriNatZuke/enye `
+  --signer-workflow ZahiriNatZuke/enye/.github/workflows/release.yml --source-ref "refs/tags/v$v"
 ```
 
 Los ejecutables no llevan firma Authenticode, así que SmartScreen puede avisar la primera vez. Más en
@@ -83,7 +87,7 @@ HTML, CSS y JavaScript sin paquetes, que solo vive mientras está abierta).
 
 ## Estado
 
-La 0.1.0 es la primera versión pública. Está probada en Windows 11; en Windows 10 debería funcionar, pero no se ha
+Enye está en sus primeras versiones públicas. Está probada en Windows 11; en Windows 10 debería funcionar, pero no se ha
 probado. Todavía no hay instalador ni actualización automática. Los límites conocidos están en
 [Solución de problemas](https://github.com/ZahiriNatZuke/enye/wiki/Solución-de-problemas).
 

@@ -17,20 +17,18 @@
 Without an account, compare the hash with the `SHA256SUMS` file of the release:
 
 ```powershell
-(Get-FileHash Enye-0.1.0-portable-x64.zip -Algorithm SHA256).Hash.ToLower()
+$v = '0.1.1'   # the version you downloaded
+(Get-FileHash "Enye-$v-portable-x64.zip" -Algorithm SHA256).Hash.ToLower()
 ```
 
-With the [GitHub CLI](https://cli.github.com/) signed in, verify the signature:
+With the [GitHub CLI](https://cli.github.com/) signed in, verify the signature. The two extra options matter: they
+require that the zip was built by the release workflow of this repository, from the tag of that version, and not by
+any other workflow.
 
 ```powershell
-gh attestation verify Enye-0.1.0-portable-x64.zip --repo ZahiriNatZuke/enye
-```
-
-To be strict about where it was built, also require the workflow and the tag:
-
-```powershell
-gh attestation verify Enye-0.1.0-portable-x64.zip --repo ZahiriNatZuke/enye `
-  --signer-workflow ZahiriNatZuke/enye/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
+$v = '0.1.1'   # the version you downloaded
+gh attestation verify "Enye-$v-portable-x64.zip" --repo ZahiriNatZuke/enye `
+  --signer-workflow ZahiriNatZuke/enye/.github/workflows/release.yml --source-ref "refs/tags/v$v"
 ```
 
 A file that was changed after the build fails this check.

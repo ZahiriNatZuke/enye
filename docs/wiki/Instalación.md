@@ -23,8 +23,12 @@ se verificó, elige **Más información → Ejecutar de todas formas**.
 ## Modo portable
 
 El zip es portable. Trae un fichero vacío llamado `portable`; mientras ese fichero esté junto a `enye.exe`, Enye guarda
-su configuración en una carpeta `data` en ese mismo sitio. Puedes llevar la carpeta entera en un USB y no se escribe
-nada en el perfil del equipo.
+su configuración en una carpeta `data` en ese mismo sitio, junto con la caché de la ventana de configuración
+(`data\webview`, que se puede borrar). Puedes llevar la carpeta entera en un USB y no se escribe nada en el perfil del
+equipo.
+
+Ten la carpeta en un sitio donde solo tú puedas escribir, como tu perfil o tu propia unidad: quien pueda cambiar
+`enye.exe` ahí decide qué se ejecuta.
 
 Borra el fichero `portable` si prefieres la configuración en tu perfil de Windows (`%APPDATA%\Enye`). La configuración
 no se mueve sola: copia `config.json` de una carpeta a la otra si cambias.
@@ -33,7 +37,8 @@ no se mueve sola: copia `config.json` de una carpeta a la otra si cambias.
 
 Abre **Configuración** desde el icono de la bandeja y activa **General → Iniciar con Windows**. Añade una entrada solo
 para tu usuario (`HKCU\...\Run`, valor `Enye`) que apunta a la carpeta donde está ahora `enye.exe`. Si mueves la
-carpeta, apaga el interruptor y vuelve a encenderlo.
+carpeta, el interruptor vuelve a salir apagado: actívalo desde el sitio nuevo. Desde una unidad extraíble o de red el
+interruptor no está disponible, porque esa ruta podría contener más adelante otro programa.
 
 ## Actualizar
 

@@ -21,7 +21,7 @@ console.log(`${body}
 
 ## Download and verify
 
-Unzip \`${zip}\` anywhere and run \`enye.exe\`. Nothing is installed and no administrator rights are needed.
+Unzip \`${zip}\` into a folder of your own and run \`enye.exe\`. Nothing is installed and no administrator rights are needed.
 
 - **Checksum** (no account needed): compare the SHA-256 of the zip with \`SHA256SUMS\`.
   \`\`\`powershell
@@ -30,7 +30,8 @@ Unzip \`${zip}\` anywhere and run \`enye.exe\`. Nothing is installed and no admi
 - **Signature**: the zip carries a build provenance attestation signed by this repository's release workflow
   (Sigstore, no private key involved). With the GitHub CLI signed in:
   \`\`\`powershell
-  gh attestation verify ${zip} --repo ${repo}
+  gh attestation verify ${zip} --repo ${repo} \`
+    --signer-workflow ${repo}/.github/workflows/release.yml --source-ref refs/tags/v${version}
   \`\`\`
 
 The executables have no Authenticode signature, so Windows SmartScreen may show a warning the first time.

@@ -33,6 +33,7 @@ Solo la última versión publicada recibe arreglos.
 
 - El programa residente (`enye.exe`) nunca usa la red, nunca se eleva y no guarda ni registra las teclas pulsadas.
 - Solo abre otros procesos para leer la ruta de su ejecutable.
-- Con un juego o una aplicación excluida en primer plano, retira su gancho de teclado.
+- Con un juego reconocido o una aplicación excluida en primer plano, retira su gancho de teclado. En cualquier otro
+  programa en pantalla completa exclusiva el gancho sigue y la barra no se abre.
 
 Un comportamiento que rompa alguno de estos puntos es un problema de seguridad y se agradece el aviso.

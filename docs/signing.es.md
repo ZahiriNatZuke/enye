@@ -18,20 +18,18 @@
 Sin cuenta, compara el hash con el fichero `SHA256SUMS` de la versión:
 
 ```powershell
-(Get-FileHash Enye-0.1.0-portable-x64.zip -Algorithm SHA256).Hash.ToLower()
+$v = '0.1.1'   # la versión que descargaste
+(Get-FileHash "Enye-$v-portable-x64.zip" -Algorithm SHA256).Hash.ToLower()
 ```
 
-Con [GitHub CLI](https://cli.github.com/) y la sesión iniciada, comprueba la firma:
+Con [GitHub CLI](https://cli.github.com/) y la sesión iniciada, comprueba la firma. Las dos opciones del final
+importan: exigen que el zip lo haya construido el flujo de publicación de este repositorio, desde el tag de esa
+versión, y no cualquier otro flujo.
 
 ```powershell
-gh attestation verify Enye-0.1.0-portable-x64.zip --repo ZahiriNatZuke/enye
-```
-
-Para exigir además dónde se construyó, pide el flujo y el tag:
-
-```powershell
-gh attestation verify Enye-0.1.0-portable-x64.zip --repo ZahiriNatZuke/enye `
-  --signer-workflow ZahiriNatZuke/enye/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
+$v = '0.1.1'   # la versión que descargaste
+gh attestation verify "Enye-$v-portable-x64.zip" --repo ZahiriNatZuke/enye `
+  --signer-workflow ZahiriNatZuke/enye/.github/workflows/release.yml --source-ref "refs/tags/v$v"
 ```
 
 Un fichero modificado después de construirse no pasa esta comprobación.

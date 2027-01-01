@@ -111,7 +111,8 @@ impl Default for Config {
     }
 }
 
-/// Direction marks and overrides can make a file name read as a different one on screen.
+/// Direction marks and overrides: invisible, they come along when a path is copied from a
+/// Properties dialog, and they can make a file name read as a different one on screen.
 fn is_direction_control(c: char) -> bool {
     matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
@@ -119,8 +120,10 @@ fn is_direction_control(c: char) -> bool {
 fn clean_list(list: &mut Vec<String>) {
     let mut out: Vec<String> = Vec::new();
     for item in list.drain(..) {
-        let item = item.trim().to_string();
-        let valid = !item.is_empty() && item.chars().count() <= 260 && !item.chars().any(|c| c.is_control() || is_direction_control(c));
+        // What "Copy as path" and the Properties dialog add around a path is dropped, not the entry.
+        let item: String = item.chars().filter(|c| !is_direction_control(*c)).collect();
+        let item = item.trim().trim_matches('"').trim().to_string();
+        let valid = !item.is_empty() && item.chars().count() <= 260 && !item.chars().any(char::is_control);
         if valid && !out.iter().any(|o| o.eq_ignore_ascii_case(&item)) && out.len() < MAX_LIST {
             out.push(item);
         }
@@ -240,6 +243,17 @@ pub fn load(dir: &Path) -> (Config, LoadStatus) {
     }
 }
 
+/// The settings were found damaged and replaced by the defaults, and nothing was saved since:
+/// the damaged file is still the newest thing in the folder.
+pub fn reset_pending(dir: &Path) -> bool {
+    let modified = |name: &str| fs::metadata(dir.join(name)).and_then(|m| m.modified()).ok();
+    match (modified("config.json.bad"), modified(CONFIG_FILE)) {
+        (Some(bad), Some(current)) => bad > current,
+        (Some(_), None) => true,
+        (None, _) => false,
+    }
+}
+
 /// Writes a file through a temporary one so a crash never leaves it half written.
 pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
     if let Some(parent) = path.parent() {
@@ -330,7 +344,8 @@ mod tests {
             "inputDelayMs": 5, "holdDelayMs": 999999,
             "sets": ["es", "nope", "es", "pt"],
             "custom": {"n": ["ñ", "", "ñ", "123456789", "a\u0007"], "enter": ["x"], "q": []},
-            "excludedApps": ["  Game.exe ", "game.exe", "", "bad\u0000name", "photo\u202egpj.exe"]
+            "excludedApps": ["  Game.exe ", "game.exe", "", "bad\u0000name", "photo\u202egpj.exe"],
+            "gameFolders": ["\"D:\\My Games\"", "\u202aE:\\Library"]
         }"#;
         let cfg = Config::from_json(text).unwrap();
         assert_eq!(cfg.input_delay_ms, 100);
@@ -338,7 +353,16 @@ mod tests {
         assert_eq!(cfg.sets, ["es", "pt"]);
         assert_eq!(cfg.custom.len(), 1);
         assert_eq!(cfg.custom["n"], ["ñ"]);
-        assert_eq!(cfg.excluded_apps, ["Game.exe"]);
+        assert_eq!(
+            cfg.excluded_apps,
+            ["Game.exe", "photogpj.exe"],
+            "hidden direction marks are removed"
+        );
+        assert_eq!(
+            cfg.game_folders,
+            ["D:\\My Games", "E:\\Library"],
+            "pasted quotes and marks are removed"
+        );
     }
 
     #[test]

@@ -11,7 +11,8 @@
   caracteres**.
 - **¿La ventana corre como administrador?** Enye no se eleva, así que Windows no le deja ver las teclas escritas en
   ventanas elevadas. Es a propósito.
-- **¿El programa está excluido o cuenta como juego?** Ejecuta `enye.exe --check-game "<ruta del programa>"`.
+- **¿El programa está excluido o cuenta como juego?** En PowerShell, desde la carpeta de Enye, ejecuta
+  `.\enye.exe --check-game "<ruta del programa>" | Out-Host`.
 - **¿Está activo Quick Accent de PowerToys?** Los dos reaccionan a las mismas teclas y se estorban. Deja solo uno.
 
 ## La barra sale cuando solo estoy escribiendo

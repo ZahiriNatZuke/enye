@@ -43,6 +43,8 @@ struct Bar {
     scale: f32,
     chars: Vec<String>,
     cells: Vec<(i32, i32)>,
+    /// How far the cells are shifted left when they do not all fit on the screen.
+    scroll: i32,
     selected: Option<usize>,
     describe: bool,
     colors: Colors,
@@ -52,6 +54,16 @@ struct Bar {
 
 thread_local! {
     static BAR: RefCell<Option<Bar>> = const { RefCell::new(None) };
+}
+
+/// The shift that keeps the selected cell (`x`, width) inside a view `width` wide, moving as little
+/// as possible from the current one. `content` is the width of all the cells with their padding.
+fn scroll_to_show(current: i32, selected: Option<(i32, i32)>, width: i32, content: i32, pad: i32) -> i32 {
+    let mut scroll = current;
+    if let Some((x, w)) = selected {
+        scroll = scroll.min(x - pad).max(x + w + pad - width);
+    }
+    scroll.clamp(0, (content - width).max(0))
 }
 
 fn colorref(rgb: u32) -> u32 {
@@ -141,8 +153,9 @@ impl Bar {
         self.font_dpi = dpi;
     }
 
-    /// Places the cells and returns the size the bar needs.
-    fn layout(&mut self) -> (i32, i32) {
+    /// Places the cells and returns the size of the bar, never wider than `limit`: with more
+    /// characters than fit, the bar shows a stretch of them and follows the selection.
+    fn layout(&mut self, limit: i32) -> (i32, i32) {
         let (pad, gap, cell) = (self.px(6.0), self.px(2.0), self.px(40.0));
         let mut x = pad;
         self.cells.clear();
@@ -160,7 +173,8 @@ impl Bar {
         }
         let width = (x - gap + pad).max(cell + 2 * pad);
         let height = cell + 2 * pad + if self.describe { self.px(18.0) } else { 0 };
-        (width.min(MAX_WIDTH), height)
+        self.scroll = 0;
+        (width.min(limit.max(cell + 2 * pad)).min(MAX_WIDTH), height)
     }
 
     /// Creates the bitmap for this size. The stored size only changes if it succeeds, so the
@@ -229,6 +243,10 @@ impl Bar {
         }
         let c = self.colors;
         let (pad, cell) = (self.px(6.0), self.px(40.0));
+        let content = self.cells.last().map_or(0, |(x, w)| x + w + pad);
+        let selected_cell = self.selected.and_then(|i| self.cells.get(i).copied());
+        self.scroll = scroll_to_show(self.scroll, selected_cell, self.width, content, pad);
+        let scroll = self.scroll;
         // SAFETY: GDI is flushed before the pixels are touched directly; all handles are ours.
         unsafe {
             GdiFlush();
@@ -246,15 +264,18 @@ impl Bar {
                 }
             }
         }
-        if let Some((x, w)) = self.selected.and_then(|i| self.cells.get(i).copied()) {
-            self.fill_round(x, pad, w, cell, self.scale * 5.0, c.accent);
+        if let Some((x, w)) = selected_cell {
+            self.fill_round(x - scroll, pad, w, cell, self.scale * 5.0, c.accent);
         }
         // SAFETY: text drawn into our own DC with NUL-free buffers and explicit lengths.
         unsafe {
             SetBkMode(self.dc, TRANSPARENT);
             SelectObject(self.dc, self.font);
             for (i, ch) in self.chars.iter().enumerate() {
-                let (x, w) = self.cells[i];
+                let (x, w) = (self.cells[i].0 - scroll, self.cells[i].1);
+                if x + w <= 0 || x >= self.width {
+                    continue;
+                }
                 let text: Vec<u16> = ch.encode_utf16().collect();
                 let mut rect = RECT {
                     left: x,
@@ -376,6 +397,7 @@ pub fn create() -> bool {
             scale: 1.0,
             chars: Vec::new(),
             cells: Vec::new(),
+            scroll: 0,
             selected: None,
             describe: false,
             colors: colors(Theme::Auto),
@@ -421,13 +443,13 @@ pub fn show(chars: Vec<String>, selected: Option<usize>, look: Look) {
         bar.describe = look.describe;
         bar.colors = colors(look.theme);
         bar.ensure_fonts(dpi);
-        let (width, height) = bar.layout();
+        let margin = bar.px(24.0);
+        let (width, height) = bar.layout(work.right - work.left - 2 * margin);
         if !bar.ensure_bitmap(width, height) {
             return None;
         }
         bar.render();
 
-        let margin = bar.px(24.0);
         let (w, h) = (bar.width, bar.height);
         let (left, center, right) = (
             work.left + margin,
@@ -503,4 +525,37 @@ pub fn hide() {
 pub fn visible() -> bool {
     // SAFETY: our own window.
     handle().is_some_and(|hwnd| unsafe { IsWindowVisible(hwnd) != 0 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scroll_to_show;
+
+    #[test]
+    fn a_bar_that_fits_never_scrolls() {
+        assert_eq!(scroll_to_show(0, Some((300, 40)), 400, 400, 6), 0);
+        assert_eq!(scroll_to_show(50, None, 400, 380, 6), 0);
+    }
+
+    #[test]
+    fn a_wide_bar_follows_the_selection_and_stops_at_its_ends() {
+        // 1000 px of cells seen through a 400 px bar.
+        assert_eq!(scroll_to_show(0, Some((6, 40)), 400, 1000, 6), 0, "first cell: no shift");
+        assert_eq!(
+            scroll_to_show(0, Some((500, 40)), 400, 1000, 6),
+            146,
+            "shifted just enough to show it whole"
+        );
+        assert_eq!(
+            scroll_to_show(146, Some((300, 40)), 400, 1000, 6),
+            146,
+            "already visible: stays put"
+        );
+        assert_eq!(scroll_to_show(146, Some((100, 40)), 400, 1000, 6), 94, "back to the left");
+        assert_eq!(
+            scroll_to_show(0, Some((954, 40)), 400, 1000, 6),
+            600,
+            "last cell: the end of the content"
+        );
+    }
 }

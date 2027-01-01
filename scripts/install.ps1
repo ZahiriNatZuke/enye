@@ -1,8 +1,8 @@
 # Copies Enye to %LOCALAPPDATA%\Programs\Enye for the current user (no administrator) and starts it.
 # By default it takes dist\Enye (made by package.ps1); -Source points at another folder, for example the
 # unzipped release. The previous program folder is kept as Enye.previous.
-# -Uninstall stops Enye and removes the program folder and the start-with-Windows entry; -Purge also
-# removes the configuration in %APPDATA%\Enye.
+# -Uninstall stops Enye and removes the program folder, the start-with-Windows entry and the cache of the
+# settings window; -Purge also removes the configuration in %APPDATA%\Enye.
 param([string]$Source, [switch]$Uninstall, [switch]$Purge, [switch]$NoStart)
 $ErrorActionPreference = 'Stop'
 $source = if ($Source) { (Resolve-Path $Source).Path } else { Join-Path (Split-Path $PSScriptRoot -Parent) 'dist\Enye' }
@@ -11,7 +11,9 @@ $agent = Join-Path $target 'enye.exe'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 
 function Stop-Enye {
-    if (Test-Path $agent) { & $agent --quit | Out-Null }
+    # Any copy can ask the running one to leave, also a portable copy started from another folder.
+    $asker = @($agent, (Join-Path $source 'enye.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($asker) { & $asker --quit | Out-Null }
     $deadline = (Get-Date).AddSeconds(5)
     while ((Get-Process enye, enye-settings -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$target\*" }) -and (Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 200
@@ -22,7 +24,9 @@ function Stop-Enye {
 if ($Uninstall) {
     Stop-Enye
     Remove-ItemProperty -Path $runKey -Name 'Enye' -ErrorAction SilentlyContinue
-    foreach ($folder in $target, "$target.previous") { if (Test-Path $folder) { Remove-Item -Recurse -Force $folder } }
+    foreach ($folder in $target, "$target.previous", (Join-Path $env:LOCALAPPDATA 'dev.enye.settings')) {
+        if (Test-Path $folder) { Remove-Item -Recurse -Force $folder }
+    }
     if ($Purge) { Remove-Item -Recurse -Force (Join-Path $env:APPDATA 'Enye') -ErrorAction SilentlyContinue }
     'Enye removed.'
     return
@@ -39,5 +43,12 @@ if (Test-Path $target) {
 }
 New-Item -ItemType Directory -Force $target | Out-Null
 Copy-Item (Join-Path $source 'enye.exe'), (Join-Path $source 'enye-settings.exe') $target -Force
-if (-not $NoStart) { Start-Process -FilePath $agent }
+if (-not $NoStart) {
+    Start-Process -FilePath $agent
+    Start-Sleep -Milliseconds 800
+    $running = Get-Process enye -ErrorAction SilentlyContinue | Where-Object { $_.Path }
+    $elsewhere = $running | Where-Object { $_.Path -ne $agent }
+    if ($elsewhere) { Write-Warning "Another copy of Enye is still running from $($elsewhere[0].Path). Close it and start $agent." }
+    elseif (-not $running) { Write-Warning "Enye was copied but did not start. Run $agent." }
+}
 "Enye installed in $target"
