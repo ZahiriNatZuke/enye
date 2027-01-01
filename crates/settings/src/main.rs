@@ -9,6 +9,8 @@ use serde::Serialize;
 
 const AGENT_EXE: &str = "enye.exe";
 const MAX_IMPORT_BYTES: u64 = 1024 * 1024;
+/// Older builds have no Mica backdrop, so the window paints its own background there.
+const FIRST_WINDOWS_11_BUILD: u32 = 22000;
 /// The only address the window can open; it is never taken from the interface.
 const GUIDE_URL: &str = "https://github.com/ZahiriNatZuke/enye/wiki";
 
@@ -37,6 +39,10 @@ struct State {
     system_spanish: bool,
     config_dir: String,
     portable: bool,
+    /// The saved settings could not be read and were replaced by the defaults.
+    config_reset: bool,
+    /// Whether Windows draws the Mica backdrop behind the window (Windows 11).
+    mica: bool,
     version: &'static str,
 }
 
@@ -82,7 +88,7 @@ fn powertoys_settings() -> Option<String> {
 #[tauri::command]
 fn load_state() -> State {
     let dir = config::config_dir();
-    let (config, _) = config::load(&dir);
+    let (config, status) = config::load(&dir);
     let sets = tables::SETS
         .iter()
         .map(|set| SetInfo {
@@ -106,6 +112,8 @@ fn load_state() -> State {
         system_spanish: sys::ui_language_is_spanish(),
         config_dir: dir.display().to_string(),
         portable: config::is_portable(),
+        config_reset: status == config::LoadStatus::Invalid,
+        mica: sys::windows_build() >= FIRST_WINDOWS_11_BUILD,
         version: env!("CARGO_PKG_VERSION"),
     }
 }

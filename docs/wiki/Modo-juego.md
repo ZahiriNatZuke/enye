@@ -22,7 +22,7 @@ cuando cambias a otra ventana.
 ## Cuando un juego no se detecta
 
 Un juego que Windows no conoce, instalado fuera de las bibliotecas habituales y en ventana sin bordes, se parece a
-cualquier otro programa. Hay dos arreglos, los dos en **Configuración → Juegos**:
+cualquier otro programa. Hay dos arreglos, los dos en **Configuración → Juegos y aplicaciones**:
 
 - **Aplicaciones excluidas → Elegir de las abiertas**: con el juego abierto, elígelo de la lista.
 - **Otras carpetas de juegos**: añade la carpeta donde guardas tus juegos.

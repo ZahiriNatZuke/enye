@@ -12,7 +12,7 @@ Each time the foreground window changes, Enye looks at the program that owns it:
 | Signal | What counts | Effect |
 | --- | --- | --- |
 | Excluded applications | A program whose file name contains one of your entries | Keyboard listener removed. Works even with game mode off |
-| Games Windows recognises | Programs in the Windows list of games (Xbox Game Bar) | Keyboard listener removed |
+| Games Windows recognizes | Programs in the Windows list of games (Xbox Game Bar) | Keyboard listener removed |
 | Game libraries | Anything under the folders of Steam, Epic, GOG, Xbox, Riot, Ubisoft, EA or Battle.net, and under the folders you add | Keyboard listener removed |
 | Exclusive full screen | Any program in Direct3D exclusive full screen | The gesture is refused when you try it |
 
@@ -22,7 +22,7 @@ when you switch to another window.
 ## When a game is not detected
 
 A game that Windows does not know, installed outside the usual libraries and running in a borderless window, looks like
-any other program. Two ways to fix it, both in **Settings → Games**:
+any other program. Two ways to fix it, both in **Settings → Games and apps**:
 
 - **Excluded applications → Pick from open apps**: with the game running, choose it from the list.
 - **Other game folders**: add the folder where you keep your games.

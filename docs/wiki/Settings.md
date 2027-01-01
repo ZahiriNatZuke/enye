@@ -23,9 +23,12 @@ Open the settings from the tray icon. Every change is saved at once and applied 
 
 ## Characters
 
-- **Character sets**: turn on the languages and symbol groups you use. The bar follows the order of the list.
+- **Character sets**: turn on the languages and symbol groups you use. The active ones are listed first, and the bar
+  follows their order: move a set with its up and down arrows. With **Sort by usage** on, the characters you pick
+  most move to the front.
 - **My characters**: pick a key, type one or more characters separated by spaces and press **Add**. They are offered
-  before those of the sets. Each entry can be up to 8 characters long, so short sequences also work.
+  before those of the sets. Each entry can be up to 8 characters long, so short sequences also work, and each key
+  takes up to 24 entries.
 
 Punctuation keys are named by their position on a US keyboard.
 
@@ -38,14 +41,15 @@ Punctuation keys are named by their position on a US keyboard.
 | Start from the left | With the arrows, the selection starts at the first character instead of the middle |
 | Show the Unicode code | Shows the code of the selected character under the bar |
 
-## Games
+## Games and apps
 
-See [Game mode](Game-mode).
+Game detection, your own game folders and the applications where Enye never activates. See [Game mode](Game-mode).
 
 ## About
 
 Version, the folder where the settings are kept, and **Import from PowerToys**, which appears when Quick Accent
-settings exist on the computer.
+settings exist on the computer. Importing replaces the key, delays, position, sets and excluded applications you
+have, so it asks before doing it.
 
 ## The settings file
 

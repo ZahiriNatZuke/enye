@@ -111,11 +111,16 @@ impl Default for Config {
     }
 }
 
+/// Direction marks and overrides can make a file name read as a different one on screen.
+fn is_direction_control(c: char) -> bool {
+    matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 fn clean_list(list: &mut Vec<String>) {
     let mut out: Vec<String> = Vec::new();
     for item in list.drain(..) {
         let item = item.trim().to_string();
-        let valid = !item.is_empty() && item.chars().count() <= 260 && !item.chars().any(char::is_control);
+        let valid = !item.is_empty() && item.chars().count() <= 260 && !item.chars().any(|c| c.is_control() || is_direction_control(c));
         if valid && !out.iter().any(|o| o.eq_ignore_ascii_case(&item)) && out.len() < MAX_LIST {
             out.push(item);
         }
@@ -325,7 +330,7 @@ mod tests {
             "inputDelayMs": 5, "holdDelayMs": 999999,
             "sets": ["es", "nope", "es", "pt"],
             "custom": {"n": ["ñ", "", "ñ", "123456789", "a\u0007"], "enter": ["x"], "q": []},
-            "excludedApps": ["  Game.exe ", "game.exe", "", "bad\u0000name"]
+            "excludedApps": ["  Game.exe ", "game.exe", "", "bad\u0000name", "photo\u202egpj.exe"]
         }"#;
         let cfg = Config::from_json(text).unwrap();
         assert_eq!(cfg.input_delay_ms, 100);

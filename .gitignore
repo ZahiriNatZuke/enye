@@ -21,3 +21,6 @@ Desktop.ini
 # Local agent configuration (machine paths)
 .claude/
 .codex/
+
+# Local design-review notes (machine paths)
+.impeccable/

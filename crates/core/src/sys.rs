@@ -56,6 +56,40 @@ extern "system" {
     fn GetUserDefaultUILanguage() -> u16;
 }
 
+/// `OSVERSIONINFOW`, as `RtlGetVersion` fills it.
+#[repr(C)]
+struct OsVersionInfo {
+    size: u32,
+    major: u32,
+    minor: u32,
+    build: u32,
+    platform: u32,
+    service_pack: [u16; 128],
+}
+
+#[link(name = "ntdll")]
+extern "system" {
+    fn RtlGetVersion(info: *mut OsVersionInfo) -> i32;
+}
+
+/// Build number of the running Windows, or 0 if it cannot be read. 22000 is the first Windows 11.
+pub fn windows_build() -> u32 {
+    let mut info = OsVersionInfo {
+        size: std::mem::size_of::<OsVersionInfo>() as u32,
+        major: 0,
+        minor: 0,
+        build: 0,
+        platform: 0,
+        service_pack: [0; 128],
+    };
+    // SAFETY: `info` is a writable, correctly sized OSVERSIONINFOW and `size` says so.
+    if unsafe { RtlGetVersion(&mut info) } == 0 {
+        info.build
+    } else {
+        0
+    }
+}
+
 pub fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }

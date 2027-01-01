@@ -23,9 +23,12 @@ Abre la configuración desde el icono de la bandeja. Cada cambio se guarda al mo
 
 ## Caracteres
 
-- **Conjuntos de caracteres**: activa los idiomas y grupos de símbolos que usas. La barra sigue el orden de la lista.
+- **Conjuntos de caracteres**: activa los idiomas y grupos de símbolos que usas. Los activos salen primero y la barra
+  sigue su orden: mueve un conjunto con sus flechas de subir y bajar. Con **Ordenar por uso** activado, los caracteres
+  que más eliges pasan delante.
 - **Mis caracteres**: elige una tecla, escribe uno o más caracteres separados por espacios y pulsa **Añadir**. Salen
-  antes que los de los conjuntos. Cada entrada admite hasta 8 caracteres, así que también sirven secuencias cortas.
+  antes que los de los conjuntos. Cada entrada admite hasta 8 caracteres, así que también sirven secuencias cortas, y
+  cada tecla admite hasta 24 entradas.
 
 Las teclas de puntuación se nombran por su posición en un teclado de EE. UU.
 
@@ -38,14 +41,16 @@ Las teclas de puntuación se nombran por su posición en un teclado de EE. UU.
 | Empezar por la izquierda | Con las flechas, la selección empieza en el primer carácter en vez de en el centro |
 | Mostrar el código Unicode | Muestra el código del carácter seleccionado debajo de la barra |
 
-## Juegos
+## Juegos y aplicaciones
 
-Mira [Modo juego](Modo-juego).
+La detección de juegos, tus propias carpetas de juegos y las aplicaciones en las que Enye nunca se activa. Mira
+[Modo juego](Modo-juego).
 
 ## Acerca de
 
 La versión, la carpeta donde se guarda la configuración e **Importar de PowerToys**, que aparece cuando en el equipo
-hay una configuración de Quick Accent.
+hay una configuración de Quick Accent. Importar reemplaza la tecla, los retardos, la posición, los conjuntos y las
+aplicaciones excluidas que tengas, así que pregunta antes de hacerlo.
 
 ## El fichero de configuración
 
