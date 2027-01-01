@@ -4,9 +4,9 @@
   "title": "Enye: selector de acentos ligero para Windows",
   "mode": "standard",
   "traceability": "strict",
-  "status": "verifying",
+  "status": "closed",
   "createdAt": "2027-01-01T20:52:23.533Z",
-  "updatedAt": "2027-01-01T21:35:58.637Z",
+  "updatedAt": "2027-01-01T23:42:25.871Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -27,16 +27,16 @@
       "actor": "user"
     },
     "conformance": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2027-01-01T23:42:20.001Z",
+      "evidence": "Deep review: 2 clean-context judges + security reviewer; verdict conforms-with-notes; findings fixed in v0.1.1 (review.md)",
+      "actor": "user"
     },
     "memory": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2027-01-01T23:42:20.230Z",
+      "evidence": "Obsidian note projects/enye/overview.md rewritten and verified 2027-01-01; project pointer and feedback memory updated; no secrets or personal data",
+      "actor": "user"
     }
   },
   "history": [
@@ -120,6 +120,43 @@
       "at": "2027-01-01T21:35:58.637Z",
       "evidence": "sdd check green; cargo test 41 pass, clippy -D warnings clean, fmt check clean, release build ok, self-test space and arrows ok (verification.md)",
       "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2027-01-01T23:42:19.520Z",
+      "reason": "Result review done together with enye-public-release on the tree of v0.1.0"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2027-01-01T23:42:20.001Z",
+      "evidence": "Deep review: 2 clean-context judges + security reviewer; verdict conforms-with-notes; findings fixed in v0.1.1 (review.md)",
+      "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2027-01-01T23:42:20.230Z",
+      "evidence": "Obsidian note projects/enye/overview.md rewritten and verified 2027-01-01; project pointer and feedback memory updated; no secrets or personal data",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2027-01-01T23:42:25.649Z",
+      "reason": "Conformance and memory approved"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2027-01-01T23:42:25.871Z",
+      "reason": "Delivered as v0.1.1; what nobody could verify is listed in the publication change"
     }
   ]
 }
