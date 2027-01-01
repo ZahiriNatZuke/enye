@@ -15,9 +15,10 @@ CPU while idle, and it steps aside on its own when a game is in front.
 - **Hold a letter and press Space** (or the arrows, or just keep holding): a bar shows the variants. Move with Space or
   the arrows and release the letter to type the selected one. `Esc` cancels.
 - **Typing fast is safe.** If you were only typing "n" and a space, you get exactly that, in that order.
-- **Game mode that works.** Enye removes its keyboard listener completely while a game is in front. It recognises the
-  games Windows knows, anything installed in the usual game libraries (Steam, Epic, GOG, Xbox, Riot, Ubisoft, EA,
-  Battle.net), exclusive full screen, and the applications and folders you add.
+- **Game mode that works.** While a game is in front, Enye removes its keyboard listener completely. It recognises the
+  games Windows knows, anything installed in the usual game libraries (Steam, Epic, GOG, Xbox, Riot, Ubisoft, EA) and
+  the applications and folders you add. In any other program that takes the screen in exclusive full screen, the bar
+  simply does not open.
 - **Your own characters.** Eight built-in sets (Spanish, Portuguese, French, German, Italian, Catalan, currency and
   symbols) and any character you want to add to any key.
 - **A settings window that looks like Windows 11**, in English and Spanish, light and dark.
@@ -56,8 +57,11 @@ Every release is signed without a private key: the zip carries a build provenanc
 release workflow. To check a download:
 
 ```powershell
-(Get-FileHash Enye-0.1.0-portable-x64.zip -Algorithm SHA256).Hash.ToLower()   # compare with SHA256SUMS
-gh attestation verify Enye-0.1.0-portable-x64.zip --repo ZahiriNatZuke/enye   # needs the GitHub CLI, signed in
+$v = '0.1.1'   # the version you downloaded
+(Get-FileHash "Enye-$v-portable-x64.zip" -Algorithm SHA256).Hash.ToLower()   # compare with SHA256SUMS
+# With the GitHub CLI signed in: built by this repository's release workflow, from that tag
+gh attestation verify "Enye-$v-portable-x64.zip" --repo ZahiriNatZuke/enye `
+  --signer-workflow ZahiriNatZuke/enye/.github/workflows/release.yml --source-ref "refs/tags/v$v"
 ```
 
 The executables have no Authenticode signature, so SmartScreen may warn the first time. See
@@ -82,7 +86,7 @@ JavaScript that only lives while it is open).
 
 ## Status
 
-Version 0.1.0 is the first public version. It is tested on Windows 11; Windows 10 should work but has not been tried.
+Enye is at its first public versions. It is tested on Windows 11; Windows 10 should work but has not been tried.
 There is no installer and no automatic update yet. Known limits are listed in
 [Troubleshooting](https://github.com/ZahiriNatZuke/enye/wiki/Troubleshooting).
 

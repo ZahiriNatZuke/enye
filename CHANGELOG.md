@@ -5,6 +5,46 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.1] - 2027-01-01
+
+Fixes from a full review of 0.1.0: function, looks, performance and security.
+
+### Fixed
+
+- "Just hold the letter" now respects exclusive full screen: holding a letter in a full-screen game no longer opens
+  the bar.
+- Upper or lower case is decided when the letter is typed, not when the activation key arrives, so the bar always
+  matches the letter on screen.
+- After releasing Shift, `Shift+Space` moves backwards also when the gesture began in upper case.
+- A letter pressed again right after the bar closed on its own is no longer lost.
+- If Windows removes the keyboard listener on its own, Enye puts it back within a minute, also when a key-up was
+  missed.
+- Usage counters are written a few seconds after the last pick and on another thread, so a slow disk never delays a
+  key; with "Sort by usage" off they are removed at start too.
+- A bar with more characters than fit on the screen follows the selection instead of running off the edge.
+- Portable mode keeps the cache of the settings window in `data\webview`; nothing is written to the profile.
+- Importing from PowerToys never leaves the bar without characters, and the confirmation lists everything it replaces.
+- Pasted paths keep working: surrounding quotes and invisible direction marks are removed instead of the entry.
+- The command-line options answer in the terminal they are typed in.
+- The Epic Games launcher and the Unreal editor are no longer treated as games.
+- "Start with Windows" shows off when its entry points somewhere else, and is not offered from a removable or
+  network drive.
+- The settings window tells you when damaged settings were reset, also if Enye found them first.
+- `install.ps1` asks any running copy to exit and warns if another copy is the one left running.
+
+### Added
+
+- Undo for a removed entry (excluded application, game folder, your own character) and for an import.
+
+### Changed
+
+- Verification instructions use the strict command (this repository's release workflow and the tag of the version) and
+  no longer carry a fixed version number.
+- Releases are only cut from a commit whose checks passed.
+- Texts no longer promise what the program cannot guarantee: Battle.net games are not detected by folder, the keyboard
+  listener stays in exclusive full screen (the bar just does not open), and the settings window is drawn by Microsoft's
+  WebView2, which Enye starts with its background networking turned off.
+
 ## [0.1.0] - 2027-01-01
 
 First public version.

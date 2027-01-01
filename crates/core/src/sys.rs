@@ -54,6 +54,7 @@ extern "system" {
     fn QueryFullProcessImageNameW(process: Handle, flags: u32, name: *mut u16, size: *mut u32) -> i32;
     fn GetCurrentProcessId() -> u32;
     fn GetUserDefaultUILanguage() -> u16;
+    fn GetDriveTypeW(root: *const u16) -> u32;
 }
 
 /// `OSVERSIONINFOW`, as `RtlGetVersion` fills it.
@@ -263,6 +264,26 @@ pub fn agent_running() -> bool {
 /// The command stored in the Run key of the current user, if any.
 pub fn startup_command() -> Option<String> {
     read_string(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE)
+}
+
+/// The Run key holds exactly this program, so "start with Windows" is on and still works.
+pub fn startup_points_to(exe_path: &str) -> bool {
+    startup_command().is_some_and(|command| command.trim().trim_matches('"').eq_ignore_ascii_case(exe_path))
+}
+
+/// The path is on a disk that stays in this computer. On a removable or network drive the same
+/// path can later hold somebody else's program, so nothing there is started on its own.
+pub fn on_fixed_drive(path: &str) -> bool {
+    const DRIVE_FIXED: u32 = 3;
+    let mut letters = path.chars();
+    match (letters.next(), letters.next()) {
+        (Some(letter), Some(':')) if letter.is_ascii_alphabetic() => {
+            let root = wide(&format!("{letter}:\\"));
+            // SAFETY: NUL-terminated root path.
+            unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
+        }
+        _ => false,
+    }
 }
 
 /// Adds or removes Enye from the programs that start with Windows (current user only).

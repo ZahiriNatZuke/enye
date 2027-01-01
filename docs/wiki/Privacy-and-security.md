@@ -10,7 +10,8 @@ A program that listens to the keyboard deserves a clear account of what it does.
   must. It uses them only to follow the gesture. It does **not** store, log or send them.
 - **Usage counters.** With **Sort by usage** on, Enye remembers how many times you picked each character from the bar
   and which you picked most recently, in `usage.json`. No dates or times. This also happens when you pick a character
-  in a password field. Turn the option off and the file is emptied.
+  in a password field. Turn the option off and the counters are removed, also if you turn it off while Enye is closed:
+it checks when it starts.
 - **The foreground program.** To know whether a game is in front, Enye reads the path of the program that owns the
   active window. Nothing is stored.
 - **Settings.** `config.json` and `usage.json`, in `%APPDATA%\Enye` or in the `data` folder in portable mode.
@@ -23,7 +24,9 @@ A program that listens to the keyboard deserves a clear account of what it does.
 - It has no telemetry, no crash reports and no automatic update.
 
 The settings window (`enye-settings.exe`) is a separate program that only runs while it is open. It is built with
-Tauri and the WebView2 runtime of Windows, loads only its own files and makes no requests to the internet.
+Tauri and the WebView2 runtime of Windows, loads only its own files and Enye's own code makes no requests to the
+internet. WebView2 is Microsoft's browser engine and can make connections of its own (for example to update its
+components); Enye starts it with its background networking turned off, but cannot promise for it.
 
 ## How it is built
 

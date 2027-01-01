@@ -19,7 +19,7 @@ use enye_core::game::{self, Verdict};
 use enye_core::keys::{VK_BACK, VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT};
 use enye_core::machine::{Action, Key, KeyEvent, Machine, Mods, Out, Settings, Source};
 use enye_core::sys::{self, wide};
-use enye_core::usage::Usage;
+use enye_core::usage::{Usage, USAGE_FILE};
 use enye_core::{tables, AGENT_WINDOW_CLASS, MSG_RELOAD};
 
 use crate::bar;
@@ -29,7 +29,14 @@ use crate::win::*;
 pub const TAG: usize = 0x454E_5945;
 const TIMER_ID: usize = 1;
 const MSG_TRAY: u32 = WM_APP + 2;
-const MSG_SAVE_USAGE: u32 = WM_APP + 3;
+/// The usage counters are written this long after the last pick, once the typing has paused.
+const USAGE_TIMER_ID: usize = 2;
+const USAGE_SAVE_DELAY_MS: u32 = 3000;
+/// Windows can remove a low-level hook without telling its owner; it is put back at this pace.
+const WATCHDOG_TIMER_ID: usize = 3;
+const WATCHDOG_MS: u32 = 60_000;
+/// In "just hold the letter" every press of a letter would ask about full screen; one answer serves this long.
+const FULLSCREEN_CACHE_MS: u64 = 1000;
 const GAMES_REFRESH_MS: u64 = 60_000;
 const SETTINGS_EXE: &str = "enye-settings.exe";
 const SETTINGS_WINDOW_TITLE: &str = "Enye";
@@ -44,6 +51,7 @@ static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static SLOWEST_DECISION: AtomicU64 = AtomicU64::new(0);
 static SLOWEST_SEND: AtomicU64 = AtomicU64::new(0);
 static SLOWEST_CHAIN: AtomicU64 = AtomicU64::new(0);
+static SLOWEST_ARRIVAL: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
     /// Time spent inside `SendInput` during the key being handled, to leave it out of the decision time.
@@ -54,6 +62,8 @@ pub struct HookTimes {
     pub decision_micros: u64,
     pub send_micros: u64,
     pub chain_micros: u64,
+    /// How long a key took to reach this hook after Windows stamped it: time spent before Enye.
+    pub arrival_ms: u64,
 }
 
 pub fn hook_times() -> HookTimes {
@@ -61,6 +71,7 @@ pub fn hook_times() -> HookTimes {
         decision_micros: SLOWEST_DECISION.load(Ordering::Relaxed),
         send_micros: SLOWEST_SEND.load(Ordering::Relaxed),
         chain_micros: SLOWEST_CHAIN.load(Ordering::Relaxed),
+        arrival_ms: SLOWEST_ARRIVAL.load(Ordering::Relaxed),
     }
 }
 
@@ -72,6 +83,9 @@ struct App {
     keys: Vec<u32>,
     usage: Usage,
     usage_dirty: bool,
+    usage_writer: Option<std::thread::JoinHandle<()>>,
+    fullscreen: bool,
+    fullscreen_at: u64,
     machine: Machine,
     games: HashSet<String>,
     games_read_at: u64,
@@ -247,9 +261,9 @@ fn run_actions(actions: Vec<Action>) {
                     app.usage_dirty
                 });
                 if counted == Some(true) {
-                    // Saved from the message loop, never from the hook.
-                    // SAFETY: posting to our own window.
-                    unsafe { PostMessageW(hwnd, MSG_SAVE_USAGE, 0, 0) };
+                    // Saved later and on another thread, never from the hook. Each pick restarts the wait.
+                    // SAFETY: timer on our own window.
+                    unsafe { SetTimer(hwnd, USAGE_TIMER_ID, USAGE_SAVE_DELAY_MS, 0) };
                 }
             }
         }
@@ -269,19 +283,31 @@ fn handle_key(info: &KBDLLHOOKSTRUCT, down: bool) -> bool {
         mods: mods(),
     };
     let step = with_app(|app| {
-        if app.machine.would_trigger(&event) {
-            if app.cfg.game_mode && app.cfg.detect_fullscreen && exclusive_fullscreen() {
-                app.machine.reset();
-                return None;
-            }
-            // SAFETY: plain query.
-            app.gesture_window = unsafe { GetForegroundWindow() };
-        }
         let source = Chars {
             cfg: &app.cfg,
             usage: &app.usage,
             keys: &app.keys,
         };
+        let watch_fullscreen = app.cfg.game_mode && app.cfg.detect_fullscreen;
+        if app.machine.would_trigger(&event) {
+            if watch_fullscreen && exclusive_fullscreen() {
+                app.machine.reset();
+                return None;
+            }
+            // SAFETY: plain query.
+            app.gesture_window = unsafe { GetForegroundWindow() };
+        } else if watch_fullscreen && app.machine.would_arm_hold(&event, &source) {
+            // "Just hold the letter" has no trigger key to ask at, and holding a letter is how games
+            // move: ask before the first repeat is swallowed.
+            if app.fullscreen_at == 0 || event.time.saturating_sub(app.fullscreen_at) > FULLSCREEN_CACHE_MS {
+                app.fullscreen = exclusive_fullscreen();
+                app.fullscreen_at = event.time;
+            }
+            if app.fullscreen {
+                app.machine.reset();
+                return None;
+            }
+        }
         Some(app.machine.on_key(event, &source))
     });
     match step.flatten() {
@@ -302,6 +328,11 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: usize, lparam: isize) -> 
             let down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
             let up = message == WM_KEYUP || message == WM_SYSKEYUP;
             if down || up {
+                let waited = u64::from((now() as u32).wrapping_sub(info.time));
+                // A stamp from another clock gives nonsense; a real wait is never this long.
+                if waited < 60_000 {
+                    SLOWEST_ARRIVAL.fetch_max(waited, Ordering::Relaxed);
+                }
                 SEND_MICROS.with(|total| total.set(0));
                 let started = Instant::now();
                 let swallow = handle_key(info, down);
@@ -329,7 +360,7 @@ fn on_timer() {
             usage: &app.usage,
             keys: &app.keys,
         };
-        app.machine.tick(now(), mods(), &key_down, &source)
+        app.machine.tick(mods(), &key_down, &source)
     });
     run_actions(actions.unwrap_or_default());
 }
@@ -349,6 +380,9 @@ fn sync_hook() {
                 }
                 return actions;
             }
+            // A letter whose key-up never came would keep the machine armed for ever, and the hook
+            // would never be put back.
+            let actions = app.machine.forget_released(&key_down);
             // Reinstalling while idle also recovers from a silent removal by Windows.
             if app.hook == 0 || app.machine.idle() {
                 if app.hook != 0 {
@@ -356,8 +390,8 @@ fn sync_hook() {
                 }
                 app.hook = SetWindowsHookExW(WH_KEYBOARD_LL, hook_proc, GetModuleHandleW(std::ptr::null()), 0);
             }
+            actions
         }
-        Vec::new()
     });
     run_actions(actions.unwrap_or_default());
 }
@@ -403,11 +437,27 @@ impl App {
     }
 }
 
+/// Writes the counters on a thread of its own: a slow disk (a USB stick, an antivirus looking at
+/// the file) must never hold the thread that every key of the system goes through.
 fn save_usage() {
+    let hwnd = MAIN_HWND.load(Ordering::Relaxed);
     with_app(|app| {
-        if std::mem::take(&mut app.usage_dirty) {
-            let _ = app.usage.save(&app.dir);
+        // SAFETY: timer on our own window.
+        unsafe { KillTimer(hwnd, USAGE_TIMER_ID) };
+        if !app.usage_dirty {
+            return;
         }
+        if app.usage_writer.as_ref().is_some_and(|writer| !writer.is_finished()) {
+            // The previous write is still going: try again later instead of waiting for it here.
+            // SAFETY: as above.
+            unsafe { SetTimer(hwnd, USAGE_TIMER_ID, USAGE_SAVE_DELAY_MS, 0) };
+            return;
+        }
+        app.usage_dirty = false;
+        let (usage, dir) = (app.usage.clone(), app.dir.clone());
+        app.usage_writer = Some(std::thread::spawn(move || {
+            let _ = usage.save(&dir);
+        }));
     });
 }
 
@@ -485,16 +535,19 @@ fn open_settings() {
     let exe = std::env::current_exe()
         .ok()
         .and_then(|path| path.parent().map(|dir| dir.join(SETTINGS_EXE)));
-    let started = exe.is_some_and(|path| std::process::Command::new(path).spawn().is_ok());
-    if !started {
-        let text = if es {
-            "No se encontró enye-settings.exe junto a enye.exe."
-        } else {
-            "enye-settings.exe was not found next to enye.exe."
-        };
-        // SAFETY: NUL-terminated strings; the state is not borrowed here.
-        unsafe { MessageBoxW(0, wide(text).as_ptr(), wide("Enye").as_ptr(), MB_ICONERROR) };
-    }
+    // Starting a program can take a while (an antivirus reading a new file): not on the keyboard thread.
+    std::thread::spawn(move || {
+        let started = exe.is_some_and(|path| std::process::Command::new(path).spawn().is_ok());
+        if !started {
+            let text = if es {
+                "No se encontró enye-settings.exe junto a enye.exe."
+            } else {
+                "enye-settings.exe was not found next to enye.exe."
+            };
+            // SAFETY: NUL-terminated strings; nothing of the agent's state is touched here.
+            unsafe { MessageBoxW(0, wide(text).as_ptr(), wide("Enye").as_ptr(), MB_ICONERROR) };
+        }
+    });
 }
 
 fn tray_menu() {
@@ -551,6 +604,9 @@ fn shutdown() {
                 UnhookWinEvent(app.event_hook);
             }
         }
+        if let Some(writer) = app.usage_writer.take() {
+            let _ = writer.join();
+        }
         if std::mem::take(&mut app.usage_dirty) {
             let _ = app.usage.save(&app.dir);
         }
@@ -561,7 +617,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: usize, lparam: i
     match msg {
         WM_TIMER if wparam == TIMER_ID => on_timer(),
         MSG_RELOAD => reload(),
-        MSG_SAVE_USAGE => save_usage(),
+        WM_TIMER if wparam == USAGE_TIMER_ID => save_usage(),
+        WM_TIMER if wparam == WATCHDOG_TIMER_ID => sync_hook(),
         MSG_TRAY => match (lparam as u32) & 0xFFFF {
             WM_RBUTTONUP | WM_CONTEXTMENU => tray_menu(),
             WM_LBUTTONDBLCLK => open_settings(),
@@ -630,12 +687,20 @@ pub fn init(resident: bool) -> Result<(), &'static str> {
 
         let dir = config::config_dir();
         let (cfg, _) = config::load(&dir);
+        if !cfg.sort_by_usage {
+            // Promised: with sorting by usage off nothing about the picks stays on disk, also when
+            // it was turned off while Enye was not running.
+            let _ = std::fs::remove_file(dir.join(USAGE_FILE));
+        }
         let app = App {
             hook: 0,
             event_hook: 0,
             keys: tables::active_keys(&cfg),
             usage: Usage::load(&dir),
             usage_dirty: false,
+            usage_writer: None,
+            fullscreen: false,
+            fullscreen_at: 0,
             machine: Machine::new(machine_settings(&cfg)),
             games: HashSet::new(),
             games_read_at: 0,
@@ -666,6 +731,7 @@ pub fn init(resident: bool) -> Result<(), &'static str> {
                 WINEVENT_SKIPOWNPROCESS,
             );
             with_app(|app| app.event_hook = event_hook);
+            SetTimer(hwnd, WATCHDOG_TIMER_ID, WATCHDOG_MS, 0);
             on_foreground(GetForegroundWindow());
         }
     }

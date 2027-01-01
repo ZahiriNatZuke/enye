@@ -9,6 +9,8 @@
 - Visual Studio Build Tools with "Desktop development with C++" (the MSVC linker, the resource compiler and a Windows
   SDK).
 - To run the settings window: the WebView2 runtime. Node.js is only needed for `scripts/check-repo.mjs`.
+- [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows) (`pwsh`)
+  for the scripts in `scripts\`. Windows comes with the older Windows PowerShell, which is a different program.
 
 There are no npm packages: the settings window is plain HTML, CSS and JavaScript embedded at build time.
 

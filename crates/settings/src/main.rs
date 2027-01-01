@@ -11,6 +11,8 @@ const AGENT_EXE: &str = "enye.exe";
 const MAX_IMPORT_BYTES: u64 = 1024 * 1024;
 /// Older builds have no Mica backdrop, so the window paints its own background there.
 const FIRST_WINDOWS_11_BUILD: u32 = 22000;
+/// Where the browser engine that draws the window keeps its cache in portable mode, inside `data`.
+const WEBVIEW_FOLDER: &str = "webview";
 /// The only address the window can open; it is never taken from the interface.
 const GUIDE_URL: &str = "https://github.com/ZahiriNatZuke/enye/wiki";
 
@@ -30,6 +32,8 @@ struct State {
     sets: Vec<SetInfo>,
     key_names: Vec<String>,
     startup: bool,
+    /// The programs are on a removable or network drive, where starting with Windows is refused.
+    startup_blocked: bool,
     agent_running: bool,
     agent_found: bool,
     powertoys_found: bool,
@@ -102,7 +106,8 @@ fn load_state() -> State {
         config,
         sets,
         key_names: keys::all_key_names(),
-        startup: sys::startup_command().is_some(),
+        startup: agent_path().is_some_and(|path| sys::startup_points_to(&path.display().to_string())),
+        startup_blocked: !on_fixed_drive(),
         agent_running: sys::agent_running(),
         agent_found: agent_path().is_some(),
         powertoys_found: powertoys_settings().is_some(),
@@ -112,7 +117,7 @@ fn load_state() -> State {
         system_spanish: sys::ui_language_is_spanish(),
         config_dir: dir.display().to_string(),
         portable: config::is_portable(),
-        config_reset: status == config::LoadStatus::Invalid,
+        config_reset: status == config::LoadStatus::Invalid || config::reset_pending(&dir),
         mica: sys::windows_build() >= FIRST_WINDOWS_11_BUILD,
         version: env!("CARGO_PKG_VERSION"),
     }
@@ -130,9 +135,14 @@ fn save_config(config: Config) -> Result<Config, String> {
     store(config)
 }
 
+fn on_fixed_drive() -> bool {
+    std::env::current_exe().is_ok_and(|path| sys::on_fixed_drive(&path.display().to_string()))
+}
+
 #[tauri::command]
 fn set_startup(enabled: bool) -> bool {
     match (enabled, agent_path()) {
+        (true, _) if !on_fixed_drive() => false,
         (true, Some(path)) => sys::set_startup(Some(&path.display().to_string())),
         (true, None) => false,
         (false, _) => sys::set_startup(None),
@@ -204,6 +214,17 @@ fn main() {
             open_guide,
             set_window_theme
         ])
+        .setup(|app| {
+            // The window is created here, not from the configuration file, so that in portable mode
+            // the browser engine keeps its own files next to the program too.
+            let window = app.config().app.windows.first().ok_or("no window is configured")?;
+            let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), window)?;
+            if config::is_portable() {
+                builder = builder.data_directory(config::config_dir().join(WEBVIEW_FOLDER));
+            }
+            builder.build()?;
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("failed to start the settings window");
 }

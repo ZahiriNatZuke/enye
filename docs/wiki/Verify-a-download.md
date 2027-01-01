@@ -9,7 +9,8 @@ Every release has two ways to check that the zip you downloaded is the one the p
 Each release includes a file named `SHA256SUMS`. Compute the hash of your download and compare:
 
 ```powershell
-(Get-FileHash Enye-0.1.0-portable-x64.zip -Algorithm SHA256).Hash.ToLower()
+$v = '0.1.1'   # the version you downloaded
+(Get-FileHash "Enye-$v-portable-x64.zip" -Algorithm SHA256).Hash.ToLower()
 ```
 
 The result must be the same text as the first column of `SHA256SUMS`.
@@ -22,10 +23,13 @@ built it. It is made with [Sigstore](https://www.sigstore.dev/) and there is no 
 With the [GitHub CLI](https://cli.github.com/) installed and signed in (`gh auth login`):
 
 ```powershell
-gh attestation verify Enye-0.1.0-portable-x64.zip --repo ZahiriNatZuke/enye
+$v = '0.1.1'   # the version you downloaded
+gh attestation verify "Enye-$v-portable-x64.zip" --repo ZahiriNatZuke/enye `
+  --signer-workflow ZahiriNatZuke/enye/.github/workflows/release.yml --source-ref "refs/tags/v$v"
 ```
 
-It ends with a line saying the verification succeeded. A file changed after the build fails.
+It ends with a line saying the verification succeeded. A file changed after the build fails, and so does a file that
+was signed by anything other than the release workflow of this repository for that version.
 
 ## About the SmartScreen warning
 

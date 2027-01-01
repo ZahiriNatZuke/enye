@@ -45,3 +45,6 @@ Clic derecho en el icono de la **ñ**: **Configuración**, **En pausa** (apaga E
 | `enye.exe --check-game <ruta de un exe>` | Dice si ese programa contaría como juego o como aplicación excluida |
 | `enye.exe --version` | Muestra la versión |
 | `enye.exe --selftest [space\|arrows]` | Para desarrollo: teclea en una ventanita propia y comprueba el resultado |
+
+Enye es un programa de ventana, así que una terminal no lo espera. En PowerShell, añade `| Out-Host` a las opciones
+que muestran algo (`.\enye.exe --version | Out-Host`) para que la respuesta llegue antes de que vuelva el prompt.

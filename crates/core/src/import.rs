@@ -71,15 +71,22 @@ pub fn from_powertoys(json: &str, base: &Config) -> Result<Imported, String> {
         // PowerToys ignores the order of this list and always shows languages before symbols,
         // so the bar keeps the order the user is used to.
         let codes: Vec<&str> = langs.split(',').map(str::trim).filter(|c| !c.is_empty()).collect();
-        cfg.sets = SET_MAP
+        // Older PowerToys versions stored "ALL" for every language at once.
+        let all = codes.contains(&"ALL");
+        let sets: Vec<String> = SET_MAP
             .iter()
-            .filter(|(pt, _)| codes.contains(pt))
+            .filter(|(pt, _)| all || codes.contains(pt))
             .map(|(_, id)| (*id).to_string())
             .collect();
+        // A selection made only of languages Enye does not have would leave the bar with nothing
+        // to show, so the sets in use stay.
+        if !sets.is_empty() {
+            cfg.sets = sets;
+        }
         skipped.extend(
             codes
                 .iter()
-                .filter(|c| !SET_MAP.iter().any(|(pt, _)| pt == *c))
+                .filter(|c| **c != "ALL" && !SET_MAP.iter().any(|(pt, _)| pt == *c))
                 .map(|c| (*c).to_string()),
         );
     }
@@ -130,6 +137,18 @@ mod tests {
         assert_eq!(c.excluded_apps, ["One.exe", "TwoGame", "three.exe"]);
         assert!(c.game_mode && c.sort_by_usage && c.start_from_left && !c.show_description);
         assert_eq!(got.skipped_sets, ["VI"]);
+    }
+
+    #[test]
+    fn a_selection_enye_cannot_map_never_leaves_the_bar_empty() {
+        let with = |langs: &str| format!(r#"{{"properties":{{"selected_lang":{{"value":"{langs}"}}}}}}"#);
+        let base = Config::default();
+        let only_unknown = from_powertoys(&with("VI,PI"), &base).unwrap();
+        assert_eq!(only_unknown.config.sets, base.sets, "the sets in use stay");
+        assert_eq!(only_unknown.skipped_sets, ["VI", "PI"]);
+        let all = from_powertoys(&with("ALL"), &base).unwrap();
+        assert_eq!(all.config.sets.len(), SET_MAP.len());
+        assert!(all.skipped_sets.is_empty());
     }
 
     #[test]

@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      checks: read
     outputs:
       zip: ${{ steps.pack.outputs.zip }}
       sha256: ${{ steps.pack.outputs.sha256 }}
@@ -42,6 +43,20 @@ jobs:
           git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
           git merge-base --is-ancestor $env:GITHUB_SHA origin/main
           if ($LASTEXITCODE -ne 0) { throw "Commit $env:GITHUB_SHA is not on main: releases are only cut from main." }
+
+      # Formatting, lints, the dependency policy and the secret scan run in `ci`; a release is only cut
+      # from a commit where they all passed, not from one where they are still running or failed.
+      - name: The checks of this commit must have passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in 'checks', 'secrets') {
+            $conclusion = gh api "repos/$env:GITHUB_REPOSITORY/commits/$env:GITHUB_SHA/check-runs?check_name=$name&filter=latest" --jq '.check_runs[0].conclusion // "missing"'
+            if ($LASTEXITCODE -ne 0) { throw "Could not read the result of '$name' for $env:GITHUB_SHA." }
+            if ($conclusion -ne 'success') { throw "'$name' is '$conclusion' for $env:GITHUB_SHA: wait for a green run on main before tagging." }
+          }
 
       - name: Repository rules, and the tag must match the version
         env:

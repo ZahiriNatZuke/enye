@@ -38,7 +38,7 @@ Punctuation keys are named by their position on a US keyboard.
 | --- | --- |
 | Bar position | One of nine places on the monitor of the window you are typing in |
 | Sort by usage | Offers first the characters you pick most |
-| Start from the left | With the arrows, the selection starts at the first character instead of the middle |
+| Start from the left | When an arrow opens the bar, the selection starts at the first character instead of the middle. Only counts when the activation key includes the arrows |
 | Show the Unicode code | Shows the code of the selected character under the bar |
 
 ## Games and apps
@@ -48,8 +48,11 @@ Game detection, your own game folders and the applications where Enye never acti
 ## About
 
 Version, the folder where the settings are kept, and **Import from PowerToys**, which appears when Quick Accent
-settings exist on the computer. Importing replaces the key, delays, position, sets and excluded applications you
-have, so it asks before doing it.
+settings exist on the computer. Importing replaces the key, delays, position, sets, excluded applications and the bar
+and game options you have, so it asks before doing it, and **Undo** puts them back while you stay on the page.
+
+Removing an entry from a list (an excluded application, a game folder, one of your characters) can also be undone
+right there.
 
 ## The settings file
 

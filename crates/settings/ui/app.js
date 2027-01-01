@@ -25,7 +25,7 @@ let page = "general";
 let saveTimer = 0;
 let descriptions = 0;
 /** Things that live only while the window is open: open lists, messages, what to focus next. */
-let transient = { picker: null, importMessage: "", importConfirm: false, customKey: "a", error: "", notes: {}, starting: false, focus: null, text: null };
+let transient = { picker: null, importMessage: "", importConfirm: false, customKey: "a", error: "", notes: {}, undo: null, starting: false, focus: null, text: null };
 
 function lang() {
   const choice = state.config.language;
@@ -102,10 +102,14 @@ function save() {
   }, 150);
 }
 
-function change(patch, rerender = true) {
+/** `undo` ({ key, text }) offers to take this change back, next to the list it came from. */
+function change(patch, rerender = true, undo = null) {
+  const before = undo && JSON.stringify(state.config);
   Object.assign(state.config, patch);
   // A remark about the previous attempt no longer applies once something else changes.
   transient.notes = {};
+  transient.undo = undo && { ...undo, config: before };
+  if (undo) announce(undo.text);
   save();
   if ("theme" in patch) {
     invoke("set_window_theme", { theme: state.config.theme });
@@ -166,7 +170,20 @@ function slider(key, min, max, label) {
   return [input, value];
 }
 
-const note = key => transient.notes[key] && el("div", { class: "note", "data-note": key }, transient.notes[key]);
+const note = key => (transient.undo?.key === key
+  ? el("div", { class: "note" }, transient.undo.text, el("button", { class: "link", "data-fid": "undo", onclick: undoLast }, t("undo")))
+  : transient.notes[key] && el("div", { class: "note", "data-note": key }, transient.notes[key]));
+
+/** Puts back the settings as they were before the last removal or import. */
+function undoLast() {
+  const { key, config } = transient.undo;
+  Object.assign(transient, { undo: null, notes: {}, importMessage: "", focus: key === "import" ? "import" : "add-" + key });
+  state.config = JSON.parse(config);
+  save();
+  invoke("set_window_theme", { theme: state.config.theme });
+  announce(t("undone"));
+  render();
+}
 
 /** Puts a message under a list's input and reads it aloud. */
 function tell(key, text) {
@@ -208,7 +225,7 @@ function itemRows(key, emptyText) {
   if (!items.length) return el("div", { class: "empty" }, emptyText);
   return el("div", { class: "row-list" }, items.map(item => el("div", { class: "row" },
     el("span", { class: "grow", title: item }, item),
-    el("button", { class: "icon-button", title: t("remove"), "aria-label": `${t("remove")} ${item}`, onclick: () => change({ [key]: items.filter(i => i !== item) }) }, icon("remove")))));
+    el("button", { class: "icon-button", title: t("remove"), "aria-label": `${t("remove")} ${item}`, onclick: () => change({ [key]: items.filter(i => i !== item) }, true, { key, text: t("removed")(item) }) }, icon("remove")))));
 }
 
 const keyLabel = name => (name.length === 1 ? name.toUpperCase() : t("keyNames")[name] || name);
@@ -230,7 +247,8 @@ const pages = {
       state.powertoysActive && el("div", { class: "banner" }, icon("warning"), el("div", { class: "banner-text" }, t("ptConflict"))),
       el("div", { class: "group" },
         toggleCard("enabled", "enabled", t("enabledDesc")),
-        card(t("startup"), t("startupDesc"), toggle(state.startup, setStartup, t("startup")), { disabled: !state.agentFound }),
+        card(t("startup"), state.startupBlocked ? t("startupBlocked") : t("startupDesc"), toggle(state.startup, setStartup, t("startup")),
+          { disabled: !state.agentFound || state.startupBlocked }),
         card(t("language"), t("languageDesc"), select(state.config.language,
           [["auto", t("langAuto")], ["es", "Español"], ["en", "English"]], v => change({ language: v }), t("language"))),
         card(t("theme"), t("themeDesc"), select(state.config.theme,
@@ -313,7 +331,7 @@ const pages = {
     const removeCustom = (key, ch) => {
       const next = { ...state.config.custom, [key]: state.config.custom[key].filter(c => c !== ch) };
       if (!next[key].length) delete next[key];
-      change({ custom: next });
+      change({ custom: next }, true, { key: "custom", text: t("removed")(ch) });
     };
     return [
       el("p", { class: "lead" }, t("setsLead")),
@@ -341,6 +359,8 @@ const pages = {
 
   bar() {
     const names = t("positions");
+    // Only a bar opened with an arrow has a middle to start from.
+    const arrowsOpen = ["arrows", "both"].includes(state.config.trigger);
     return [
       el("div", { class: "group" },
         card(t("position"), t("positionDesc"), [
@@ -351,7 +371,7 @@ const pages = {
             }))),
         ]),
         toggleCard("sortByUsage", "sortUsage", t("sortUsageDesc")),
-        toggleCard("startFromLeft", "fromLeft", t("fromLeftDesc")),
+        toggleCard("startFromLeft", "fromLeft", arrowsOpen ? t("fromLeftDesc") : t("fromLeftOff"), { disabled: !arrowsOpen }),
         toggleCard("showDescription", "describe", t("describeDesc"))),
     ];
   },
@@ -397,7 +417,8 @@ const pages = {
         state.powertoysFound && card(t("importTitle"), confirming ? t("importConfirm") : transient.importMessage || t("importDesc"), confirming
           ? [el("button", { class: "button accent", "data-fid": "import", onclick: importPowerToys }, t("importReplace")),
              el("button", { class: "button", onclick: () => { transient.importConfirm = false; transient.focus = "import"; render(); } }, t("cancel"))]
-          : el("button", { class: "button", "data-fid": "import", onclick: () => { transient.importConfirm = true; transient.focus = "import"; render(); } }, t("importButton"))),
+          : [transient.undo?.key === "import" && el("button", { class: "button", "data-fid": "undo", onclick: undoLast }, t("undo")),
+             el("button", { class: "button", "data-fid": "import", onclick: () => { transient.importConfirm = true; transient.focus = "import"; render(); } }, t("importButton"))]),
         card(state.portable ? t("portableFolder") : t("configFolder"),
           el("div", null, el("span", { class: "mono" }, state.configDir), state.portable && el("div", null, t("portableDesc"))), null)),
       el("h2", null, t("privacyTitle")),
@@ -486,9 +507,11 @@ async function openGuide() {
 async function importPowerToys() {
   transient.importConfirm = false;
   transient.focus = "import";
+  const before = JSON.stringify(state.config);
   try {
     const result = await invoke("import_powertoys");
     state.config = result.config;
+    transient.undo = { key: "import", config: before };
     transient.importMessage = t("importDone") + (result.skippedSets.length ? " " + t("importSkipped") + result.skippedSets.join(", ") + "." : "");
     invoke("set_window_theme", { theme: state.config.theme });
   } catch (error) {
@@ -529,7 +552,7 @@ function restoreFocus(mark) {
 
 function goTo(id) {
   page = id;
-  Object.assign(transient, { picker: null, importConfirm: false, importMessage: "", notes: {}, error: "" });
+  Object.assign(transient, { picker: null, importConfirm: false, importMessage: "", notes: {}, undo: null, error: "" });
   render();
   document.getElementById("page").scrollTop = 0;
 }

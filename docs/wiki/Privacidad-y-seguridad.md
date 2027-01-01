@@ -10,7 +10,8 @@ Un programa que escucha el teclado merece una explicación clara de lo que hace.
   herramienta de este tipo. Las usa solo para seguir el gesto. **No** las guarda, no las registra y no las envía.
 - **Contadores de uso.** Con **Ordenar por uso** activado, Enye recuerda cuántas veces elegiste cada carácter de la
   barra y cuál elegiste más recientemente, en `usage.json`. Sin fechas ni horas. Esto también ocurre si eliges un
-  carácter en un campo de contraseña. Al apagar la opción, el fichero se vacía.
+  carácter en un campo de contraseña. Al apagar la opción, los contadores se borran, también si la apagas con Enye
+cerrado: lo comprueba al arrancar.
 - **El programa en primer plano.** Para saber si hay un juego delante, Enye lee la ruta del programa dueño de la
   ventana activa. No se guarda nada.
 - **Configuración.** `config.json` y `usage.json`, en `%APPDATA%\Enye` o en la carpeta `data` en modo portable.
@@ -23,7 +24,9 @@ Un programa que escucha el teclado merece una explicación clara de lo que hace.
 - No tiene telemetría, ni informes de fallos, ni actualización automática.
 
 La ventana de configuración (`enye-settings.exe`) es un programa aparte que solo corre mientras está abierta. Está
-hecha con Tauri y el runtime WebView2 de Windows, carga solo sus propios ficheros y no hace peticiones a internet.
+hecha con Tauri y el runtime WebView2 de Windows, carga solo sus propios ficheros y el código de Enye no hace
+peticiones a internet. WebView2 es el motor de navegador de Microsoft y puede hacer conexiones por su cuenta (por
+ejemplo para actualizar sus componentes); Enye lo arranca con la red de fondo apagada, pero no puede prometer por él.
 
 ## Cómo se construye
 

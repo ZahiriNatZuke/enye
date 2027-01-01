@@ -13,8 +13,8 @@ Cada vez que cambia la ventana en primer plano, Enye mira a qué programa perten
 | --- | --- | --- |
 | Aplicaciones excluidas | Un programa cuyo nombre de fichero contiene una de tus entradas | Se retira la escucha del teclado. Funciona aunque el modo juego esté apagado |
 | Juegos que Windows reconoce | Programas de la lista de juegos de Windows (Xbox Game Bar) | Se retira la escucha del teclado |
-| Bibliotecas de juegos | Todo lo que esté en las carpetas de Steam, Epic, GOG, Xbox, Riot, Ubisoft, EA o Battle.net, y en las carpetas que añadas | Se retira la escucha del teclado |
-| Pantalla completa exclusiva | Cualquier programa en pantalla completa exclusiva de Direct3D | El gesto se rechaza cuando lo intentas |
+| Bibliotecas de juegos | Todo lo que esté en las carpetas de biblioteca de Steam, Epic, GOG, Xbox, Riot, Ubisoft o EA, y en las carpetas que añadas | Se retira la escucha del teclado |
+| Pantalla completa exclusiva | Cualquier programa en pantalla completa exclusiva de Direct3D | La escucha sigue, pero la barra no se abre |
 
 «Se retira la escucha del teclado» es literal: mientras el juego está delante, Enye no recibe ninguna tecla. Vuelve
 cuando cambias a otra ventana.
@@ -22,7 +22,8 @@ cuando cambias a otra ventana.
 ## Cuando un juego no se detecta
 
 Un juego que Windows no conoce, instalado fuera de las bibliotecas habituales y en ventana sin bordes, se parece a
-cualquier otro programa. Hay dos arreglos, los dos en **Configuración → Juegos y aplicaciones**:
+cualquier otro programa. El caso típico son los juegos de Battle.net, que se instalan directamente en `Program Files`
+y no en una carpeta de biblioteca. Hay dos arreglos, los dos en **Configuración → Juegos y aplicaciones**:
 
 - **Aplicaciones excluidas → Elegir de las abiertas**: con el juego abierto, elígelo de la lista.
 - **Otras carpetas de juegos**: añade la carpeta donde guardas tus juegos.
@@ -30,10 +31,15 @@ cualquier otro programa. Hay dos arreglos, los dos en **Configuración → Juego
 Para ver cómo trataría Enye a un programa:
 
 ```powershell
-enye.exe --check-game "D:\Juegos\MiJuego\juego.exe"
+.\enye.exe --check-game "D:\Juegos\MiJuego\juego.exe" | Out-Host
 ```
 
-Responde `allow`, `excluded`, `windows-game` o `game-folder`.
+Responde `allow`, `excluded`, `windows-game` o `game-folder`. (`| Out-Host` hace que PowerShell espere la respuesta:
+Enye es un programa de ventana, y una terminal no espera a esos.)
+
+También puede pasar lo contrario: un programa que vive en una carpeta de biblioteca y no es un juego, como una
+herramienta instalada junto a tus juegos, se trata como juego y se queda sin acentos. El lanzador de Epic Games y el
+editor de Unreal ya quedan fuera.
 
 ## Sistemas antitrampas
 

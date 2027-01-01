@@ -10,7 +10,8 @@
 - **Does that key have characters?** Only keys with characters in your enabled sets, or in **My characters**, react.
 - **Is the window running as administrator?** Enye is not elevated, so Windows does not let it see keys typed into
   elevated windows. This is by design.
-- **Is the program excluded or treated as a game?** Run `enye.exe --check-game "<path to the program>"`.
+- **Is the program excluded or treated as a game?** In PowerShell, from the Enye folder, run
+  `.\enye.exe --check-game "<path to the program>" | Out-Host`.
 - **Is PowerToys Quick Accent on?** Both react to the same keys and get in each other's way. Keep only one.
 
 ## The bar appears when I am just typing
