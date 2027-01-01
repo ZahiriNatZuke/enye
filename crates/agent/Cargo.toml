@@ -1,0 +1,19 @@
+[package]
+name = "enye-agent"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Enye resident agent: keyboard hook, accent bar and tray icon."
+
+[[bin]]
+name = "enye"
+path = "src/main.rs"
+
+[dependencies]
+enye-core = { workspace = true }
+
+[build-dependencies]
+embed-resource = { workspace = true }

@@ -1,0 +1,373 @@
+//! `enye --selftest [space|arrows]`: types into a small window of its own through the real hook
+//! and checks what arrives. It only runs if that window gets the keyboard focus.
+
+use enye_core::keys::{VK_ESCAPE, VK_LEFT, VK_LSHIFT, VK_RIGHT, VK_SPACE};
+use enye_core::sys::wide;
+
+use crate::app::{self, TAG};
+use crate::bar;
+use crate::win::*;
+
+const N: u32 = 0x4E;
+const E: u32 = 0x45;
+const X: u32 = 0x58;
+const UNASSIGNED_KEY: u32 = 0xE8;
+const WATCHDOG_SECS: u64 = 30;
+
+struct Test {
+    edit: HWND,
+    focus_lost: bool,
+    slowest_send_ms: u64,
+    failures: u32,
+}
+
+fn pump(ms: u64) {
+    let end = now() + ms;
+    // SAFETY: standard message pump on this thread.
+    unsafe {
+        let mut message: MSG = std::mem::zeroed();
+        loop {
+            while PeekMessageW(&mut message, 0, 0, 0, PM_REMOVE) != 0 {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            if now() >= end {
+                break;
+            }
+            Sleep(5);
+        }
+    }
+}
+
+fn raw_key(vk: u32, down: bool, tag: usize) -> u32 {
+    let extended = if vk == VK_RIGHT || vk == VK_LEFT {
+        KEYEVENTF_EXTENDEDKEY
+    } else {
+        0
+    };
+    let flags = extended | if down { 0 } else { KEYEVENTF_KEYUP };
+    let input = INPUT {
+        kind: INPUT_KEYBOARD,
+        data: INPUT_DATA {
+            ki: KEYBDINPUT {
+                wVk: vk as u16,
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: tag,
+            },
+        },
+    };
+    // SAFETY: one valid INPUT with its size.
+    unsafe { SendInput(1, &input, std::mem::size_of::<INPUT>() as i32) }
+}
+
+impl Test {
+    /// Sends a key as if it came from the keyboard (without Enye's tag).
+    fn key(&mut self, vk: u32, down: bool) {
+        // SAFETY: plain query.
+        if self.focus_lost || unsafe { GetForegroundWindow() } != self.edit {
+            self.focus_lost = true;
+            return;
+        }
+        let start = now();
+        if raw_key(vk, down, 0) != 1 {
+            self.failures += 1;
+            println!("FAIL  SendInput rejected a key");
+        }
+        let took = now() - start;
+        if took > 15 {
+            println!("NOTE  key {vk:#04x} {} took {took} ms", if down { "down" } else { "up" });
+        }
+        self.slowest_send_ms = self.slowest_send_ms.max(took);
+    }
+
+    fn text(&self) -> String {
+        let mut buffer = [0u16; 64];
+        // SAFETY: buffer and length go together.
+        let len = unsafe { GetWindowTextW(self.edit, buffer.as_mut_ptr(), buffer.len() as i32) };
+        String::from_utf16_lossy(&buffer[..len.max(0) as usize])
+    }
+
+    fn clear(&mut self) {
+        pump(80);
+        // SAFETY: our own window.
+        unsafe { SetWindowTextW(self.edit, wide("").as_ptr()) };
+        pump(20);
+    }
+
+    fn check(&mut self, name: &str, ok: bool, detail: String) {
+        if !ok {
+            self.failures += 1;
+        }
+        println!("{}  {name}: {detail}", if ok { "PASS" } else { "FAIL" });
+    }
+
+    fn expect_text(&mut self, name: &str, wanted: &str) {
+        pump(150);
+        let got = self.text();
+        self.check(name, got == wanted, format!("text {got:?}, expected {wanted:?}"));
+        self.clear();
+    }
+}
+
+/// Opens the test text box and takes the keyboard focus. Returns the box and the window that had it.
+fn open_text_box() -> (HWND, HWND) {
+    // SAFETY: a top-level EDIT control of our own, and focus calls on it.
+    unsafe {
+        let previous = GetForegroundWindow();
+        let edit = CreateWindowExW(
+            WS_EX_TOPMOST,
+            wide("EDIT").as_ptr(),
+            wide("").as_ptr(),
+            WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+            60,
+            60,
+            420,
+            90,
+            0,
+            0,
+            GetModuleHandleW(std::ptr::null()),
+            std::ptr::null(),
+        );
+        if GetForegroundWindow() != edit {
+            // Input from this process lets Windows accept the focus change. The key-up of an
+            // unassigned key does nothing anywhere (Alt would open a menu).
+            raw_key(UNASSIGNED_KEY, false, TAG);
+            SetForegroundWindow(edit);
+        }
+        (edit, previous)
+    }
+}
+
+fn watchdog() {
+    // If anything blocks, leave: a stuck process must not keep a keyboard hook alive.
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(WATCHDOG_SECS));
+        println!("FAIL  timed out after {WATCHDOG_SECS} s");
+        std::process::exit(3);
+    });
+}
+
+/// `enye --probe [space|arrows] [letter] [hold ms]`: a plain text box without any hook of its own.
+/// It performs the gesture with ordinary keys and prints what the box received, so it shows what
+/// the agent that is already running does with another process. The bar belongs to that agent.
+pub fn probe(args: &[String]) -> i32 {
+    watchdog();
+    let trigger = if args.first().map(String::as_str) == Some("arrows") {
+        VK_RIGHT
+    } else {
+        VK_SPACE
+    };
+    let letter = args
+        .get(1)
+        .and_then(|name| enye_core::keys::key_from_name(&name.to_lowercase()))
+        .unwrap_or(N);
+    let hold_ms = args.get(2).and_then(|ms| ms.parse::<u64>().ok()).unwrap_or(700).clamp(200, 10_000);
+    let (edit, previous) = open_text_box();
+    pump(500);
+    let mut t = Test {
+        edit,
+        focus_lost: false,
+        slowest_send_ms: 0,
+        failures: 0,
+    };
+    t.key(letter, true);
+    t.key(trigger, true);
+    pump(hold_ms);
+    // SAFETY: looking up the bar of the running agent by its class name.
+    let bar_shown = unsafe {
+        let bar = FindWindowW(wide("EnyeBar").as_ptr(), std::ptr::null());
+        bar != 0 && IsWindowVisible(bar) != 0
+    };
+    t.key(trigger, false);
+    t.key(letter, false);
+    pump(250);
+    let text = t.text();
+    // SAFETY: restoring the focus and closing our own window.
+    unsafe {
+        if previous != 0 {
+            SetForegroundWindow(previous);
+        }
+        DestroyWindow(edit);
+    }
+    if t.focus_lost {
+        println!("SKIP  the text box did not keep the keyboard focus");
+        return 2;
+    }
+    println!("PROBE text={text:?} bar={bar_shown} slowest_key_ms={}", t.slowest_send_ms);
+    0
+}
+
+pub fn run(mode: Option<&str>) -> i32 {
+    watchdog();
+    if enye_core::sys::agent_running() {
+        // Two hooks would react to the same keys and the results would mean nothing.
+        println!("SKIP  an Enye agent is running; close it first with `enye --quit`");
+        return 2;
+    }
+    let space = mode == Some("space");
+    let trigger = if space { VK_SPACE } else { VK_RIGHT };
+
+    let layout = layout_errors();
+    for error in &layout {
+        println!("FAIL  layout {error}");
+    }
+    if !layout.is_empty() {
+        return 1;
+    }
+    println!("PASS  struct layouts");
+
+    let dir = std::env::temp_dir().join(format!("enye-selftest-{}", std::process::id()));
+    let config = format!(
+        r#"{{"trigger":"{}","inputDelayMs":150,"sets":["es"],"sortByUsage":false,"gameMode":false}}"#,
+        if space { "space" } else { "arrows" }
+    );
+    if std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::write(dir.join("config.json"), config))
+        .is_err()
+    {
+        println!("FAIL  could not write the test configuration");
+        return 1;
+    }
+    std::env::set_var("ENYE_CONFIG_DIR", &dir);
+
+    if let Err(error) = app::init(false) {
+        println!("FAIL  init: {error}");
+        return 1;
+    }
+    let (edit, previous) = open_text_box();
+    pump(250);
+
+    let mut t = Test {
+        edit,
+        focus_lost: false,
+        slowest_send_ms: 0,
+        failures: 0,
+    };
+    // SAFETY: plain query.
+    let focused = edit != 0 && unsafe { GetForegroundWindow() } == edit;
+    if focused {
+        let hooked = app::hook_installed();
+        t.check("keyboard hook installed", hooked, format!("{hooked}"));
+
+        t.key(N, true);
+        t.key(trigger, true);
+        pump(400);
+        let shown = bar::visible();
+        t.check("bar appears after the delay", shown, format!("visible {shown}"));
+        t.key(trigger, false);
+        t.key(N, false);
+        let hidden = !bar::visible();
+        t.check("bar closes on release", hidden, format!("hidden {hidden}"));
+        t.expect_text("letter + trigger inserts the accent", "ñ");
+
+        t.key(N, true);
+        t.key(trigger, true);
+        t.key(N, false);
+        t.key(trigger, false);
+        t.expect_text("false start keeps what was typed", if space { "n " } else { "n" });
+
+        t.key(N, true);
+        t.key(trigger, true);
+        t.key(E, true);
+        t.key(N, false);
+        t.key(trigger, false);
+        t.key(E, false);
+        t.expect_text("fast rollover keeps the order", if space { "n e" } else { "ne" });
+
+        if !space {
+            // The left arrow must land between the two letters: "n", caret left, "e" gives "en".
+            t.key(N, true);
+            t.key(VK_LEFT, true);
+            t.key(E, true);
+            t.key(N, false);
+            t.key(VK_LEFT, false);
+            t.key(E, false);
+            t.expect_text("a swallowed key is sent again in its place", "en");
+        }
+
+        t.key(VK_LSHIFT, true);
+        t.key(N, true);
+        t.key(trigger, true);
+        pump(400);
+        t.key(trigger, false);
+        t.key(N, false);
+        t.key(VK_LSHIFT, false);
+        t.expect_text("shift gives the uppercase accent", "Ñ");
+
+        t.key(N, true);
+        t.key(trigger, true);
+        pump(400);
+        t.key(VK_ESCAPE, true);
+        t.key(VK_ESCAPE, false);
+        t.key(trigger, false);
+        t.key(N, false);
+        t.expect_text("escape keeps the plain letter", "n");
+
+        t.key(N, true);
+        t.key(trigger, true);
+        pump(400);
+        t.key(X, true);
+        t.key(X, false);
+        t.key(trigger, false);
+        t.key(N, false);
+        t.expect_text("another key inserts the selection first", "ñx");
+
+        // The settings window saves the file and posts this same message.
+        let emptied = r#"{"trigger":"arrows","inputDelayMs":150,"sets":[],"sortByUsage":false,"gameMode":false}"#;
+        let written = std::fs::write(dir.join("config.json"), emptied).is_ok();
+        let notified = enye_core::sys::notify_agent();
+        pump(100);
+        t.key(N, true);
+        t.key(VK_RIGHT, true);
+        pump(400);
+        let quiet = written && notified && !bar::visible();
+        t.check(
+            "a saved configuration is applied without restarting",
+            quiet,
+            format!("written {written}, notified {notified}, bar visible {}", bar::visible()),
+        );
+        t.key(VK_RIGHT, false);
+        t.key(N, false);
+        t.clear();
+
+        println!(
+            "INFO  private memory after the whole run: {:.1} MB",
+            private_bytes() as f64 / 1_048_576.0
+        );
+        // Who spent the time: Enye deciding, Windows delivering what Enye sends (the 1 ms pause after
+        // Backspace lasts one timer tick, about 16 ms), or other programs that also listen to keys.
+        let times = app::hook_times();
+        let (decision, send, chain) = (times.decision_micros / 1000, times.send_micros / 1000, times.chain_micros / 1000);
+        println!(
+            "INFO  slowest step, in ms: Enye deciding {decision}, sending keys {send}, other keyboard listeners {chain}, whole key {}",
+            t.slowest_send_ms
+        );
+        t.check("Enye decides on a key without waiting", decision < 40, format!("{decision} ms"));
+        if t.slowest_send_ms >= 100 {
+            println!(
+                "WARN  a key took {} ms to go through all keyboard listeners; Enye's part was {decision} ms",
+                t.slowest_send_ms
+            );
+        }
+    }
+
+    // SAFETY: restoring the focus and closing our own windows.
+    unsafe {
+        if previous != 0 {
+            SetForegroundWindow(previous);
+        }
+        DestroyWindow(edit);
+    }
+    app::quit();
+    pump(50);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    if !focused || t.focus_lost {
+        println!("SKIP  the test window did not keep the keyboard focus; nothing else was typed");
+        return 2;
+    }
+    println!("{}", if t.failures == 0 { "RESULT ok" } else { "RESULT failed" });
+    i32::from(t.failures != 0)
+}
