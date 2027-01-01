@@ -1,0 +1,264 @@
+//! The few Windows calls shared by the agent and the settings window, declared by hand.
+
+use std::collections::HashSet;
+use std::ffi::c_void;
+
+use crate::{AGENT_WINDOW_CLASS, MSG_RELOAD};
+
+type Handle = isize;
+
+const HKEY_CURRENT_USER: Handle = 0x8000_0001_u32 as i32 as isize;
+const KEY_READ: u32 = 0x20019;
+const RRF_RT_REG_SZ: u32 = 0x2;
+const RRF_RT_REG_DWORD: u32 = 0x10;
+const REG_SZ: u32 = 1;
+const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const RUN_VALUE: &str = "Enye";
+const GAMES_KEY: &str = r"System\GameConfigStore\Children";
+
+#[link(name = "advapi32")]
+extern "system" {
+    fn RegOpenKeyExW(key: Handle, sub: *const u16, options: u32, access: u32, out: *mut Handle) -> i32;
+    fn RegCloseKey(key: Handle) -> i32;
+    fn RegEnumKeyExW(
+        key: Handle,
+        index: u32,
+        name: *mut u16,
+        name_len: *mut u32,
+        reserved: *mut u32,
+        class: *mut u16,
+        class_len: *mut u32,
+        written: *mut u64,
+    ) -> i32;
+    fn RegGetValueW(key: Handle, sub: *const u16, value: *const u16, flags: u32, kind: *mut u32, data: *mut c_void, len: *mut u32) -> i32;
+    fn RegSetKeyValueW(key: Handle, sub: *const u16, value: *const u16, kind: u32, data: *const c_void, len: u32) -> i32;
+    fn RegDeleteKeyValueW(key: Handle, sub: *const u16, value: *const u16) -> i32;
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn FindWindowW(class: *const u16, title: *const u16) -> Handle;
+    fn PostMessageW(hwnd: Handle, msg: u32, wparam: usize, lparam: isize) -> i32;
+    fn GetWindowThreadProcessId(hwnd: Handle, pid: *mut u32) -> u32;
+    fn EnumWindows(callback: unsafe extern "system" fn(Handle, isize) -> i32, lparam: isize) -> i32;
+    fn IsWindowVisible(hwnd: Handle) -> i32;
+    fn GetWindowTextW(hwnd: Handle, text: *mut u16, max: i32) -> i32;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
+    fn CloseHandle(handle: Handle) -> i32;
+    fn QueryFullProcessImageNameW(process: Handle, flags: u32, name: *mut u16, size: *mut u32) -> i32;
+    fn GetCurrentProcessId() -> u32;
+    fn GetUserDefaultUILanguage() -> u16;
+}
+
+pub fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn from_wide(buf: &[u16]) -> String {
+    let end = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
+    String::from_utf16_lossy(&buf[..end])
+}
+
+fn read_string(key: Handle, sub: &str, value: &str) -> Option<String> {
+    let mut buf = [0u16; 1024];
+    let mut len = std::mem::size_of_val(&buf) as u32;
+    // SAFETY: the buffer and its size in bytes are passed together; the strings are NUL-terminated.
+    let status = unsafe {
+        RegGetValueW(
+            key,
+            wide(sub).as_ptr(),
+            wide(value).as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut len,
+        )
+    };
+    (status == 0).then(|| from_wide(&buf))
+}
+
+/// Reads a DWORD value under HKEY_CURRENT_USER.
+pub fn read_user_dword(sub: &str, value: &str) -> Option<u32> {
+    let mut data = 0u32;
+    let mut len = 4u32;
+    // SAFETY: `data` is 4 bytes and `len` says so.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            wide(sub).as_ptr(),
+            wide(value).as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&mut data as *mut u32).cast(),
+            &mut len,
+        )
+    };
+    (status == 0).then_some(data)
+}
+
+/// Lowercase full paths of the executables Windows (Game Bar) has recorded as games.
+pub fn known_games() -> HashSet<String> {
+    let mut games = HashSet::new();
+    let mut key: Handle = 0;
+    // SAFETY: plain registry enumeration with buffers sized as declared; the key is closed below.
+    unsafe {
+        if RegOpenKeyExW(HKEY_CURRENT_USER, wide(GAMES_KEY).as_ptr(), 0, KEY_READ, &mut key) != 0 {
+            return games;
+        }
+        for index in 0..5000u32 {
+            let mut name = [0u16; 256];
+            let mut len = name.len() as u32;
+            let status = RegEnumKeyExW(
+                key,
+                index,
+                name.as_mut_ptr(),
+                &mut len,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            );
+            if status != 0 {
+                break;
+            }
+            if let Some(path) = read_string(key, &from_wide(&name), "MatchedExeFullPath") {
+                if !path.is_empty() {
+                    games.insert(path.to_lowercase());
+                }
+            }
+        }
+        RegCloseKey(key);
+    }
+    games
+}
+
+/// Full path of the executable that owns a window, or an empty string if it cannot be read.
+pub fn window_exe_path(hwnd: isize) -> String {
+    let mut pid = 0u32;
+    // SAFETY: the process handle is opened with the minimum right and always closed.
+    unsafe {
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == 0 {
+            return String::new();
+        }
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process == 0 {
+            return String::new();
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(process);
+        if ok == 0 {
+            return String::new();
+        }
+        String::from_utf16_lossy(&buf[..len as usize])
+    }
+}
+
+pub struct RunningApp {
+    pub exe: String,
+    pub title: String,
+}
+
+unsafe extern "system" fn collect_window(hwnd: Handle, lparam: isize) -> i32 {
+    // SAFETY: `lparam` is the `&mut Vec` passed by `visible_apps`, alive for the whole enumeration.
+    let apps = unsafe { &mut *(lparam as *mut Vec<RunningApp>) };
+    let mut title = [0u16; 200];
+    let mut pid = 0u32;
+    // SAFETY: the buffer length is passed along with it.
+    unsafe {
+        if IsWindowVisible(hwnd) == 0 || GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32) == 0 {
+            return 1;
+        }
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == GetCurrentProcessId() {
+            return 1;
+        }
+    }
+    let path = window_exe_path(hwnd);
+    let exe = path.rsplit('\\').next().unwrap_or_default().to_string();
+    if !exe.is_empty() && !apps.iter().any(|a| a.exe.eq_ignore_ascii_case(&exe)) && apps.len() < 200 {
+        apps.push(RunningApp {
+            exe,
+            title: from_wide(&title),
+        });
+    }
+    1
+}
+
+/// Applications with a visible window right now, to pick one to exclude.
+pub fn visible_apps() -> Vec<RunningApp> {
+    let mut apps: Vec<RunningApp> = Vec::new();
+    // SAFETY: the callback only uses the pointer during this call.
+    unsafe { EnumWindows(collect_window, &mut apps as *mut Vec<RunningApp> as isize) };
+    apps.sort_by_key(|a| a.exe.to_lowercase());
+    apps
+}
+
+/// Tells a running agent to reload its configuration. Returns whether an agent was found.
+pub fn notify_agent() -> bool {
+    // SAFETY: both calls take plain values; the class name is NUL-terminated.
+    unsafe {
+        let hwnd = FindWindowW(wide(AGENT_WINDOW_CLASS).as_ptr(), std::ptr::null());
+        hwnd != 0 && PostMessageW(hwnd, MSG_RELOAD, 0, 0) != 0
+    }
+}
+
+/// Asks a running agent to exit in an orderly way. Returns whether an agent was found.
+pub fn close_agent() -> bool {
+    const WM_CLOSE: u32 = 0x0010;
+    // SAFETY: as above.
+    unsafe {
+        let hwnd = FindWindowW(wide(AGENT_WINDOW_CLASS).as_ptr(), std::ptr::null());
+        hwnd != 0 && PostMessageW(hwnd, WM_CLOSE, 0, 0) != 0
+    }
+}
+
+pub fn agent_running() -> bool {
+    // SAFETY: as above.
+    unsafe { FindWindowW(wide(AGENT_WINDOW_CLASS).as_ptr(), std::ptr::null()) != 0 }
+}
+
+/// The command stored in the Run key of the current user, if any.
+pub fn startup_command() -> Option<String> {
+    read_string(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE)
+}
+
+/// Adds or removes Enye from the programs that start with Windows (current user only).
+pub fn set_startup(exe_path: Option<&str>) -> bool {
+    let (sub, value) = (wide(RUN_KEY), wide(RUN_VALUE));
+    // SAFETY: the data pointer and its byte length describe the same buffer.
+    unsafe {
+        match exe_path {
+            Some(path) => {
+                let data = wide(&format!("\"{path}\""));
+                let bytes = (data.len() * 2) as u32;
+                RegSetKeyValueW(HKEY_CURRENT_USER, sub.as_ptr(), value.as_ptr(), REG_SZ, data.as_ptr().cast(), bytes) == 0
+            }
+            None => {
+                let status = RegDeleteKeyValueW(HKEY_CURRENT_USER, sub.as_ptr(), value.as_ptr());
+                status == 0 || status == 2
+            }
+        }
+    }
+}
+
+/// The Windows display language is Spanish (primary language 0x0A).
+pub fn ui_language_is_spanish() -> bool {
+    // SAFETY: plain query.
+    unsafe { GetUserDefaultUILanguage() & 0x3FF == 0x0A }
+}
+
+/// The accent colour chosen in Windows, as `#rrggbb`.
+pub fn accent_color() -> String {
+    // The registry keeps it as 0xAABBGGRR.
+    let abgr = read_user_dword(r"Software\Microsoft\Windows\DWM", "AccentColor").unwrap_or(0x00C0_6700);
+    format!("#{:02x}{:02x}{:02x}", abgr & 0xFF, (abgr >> 8) & 0xFF, (abgr >> 16) & 0xFF)
+}

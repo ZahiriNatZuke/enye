@@ -1,0 +1,1035 @@
+//! The gesture state machine. It receives key events and timer ticks and answers what to do with
+//! the key and which effects to run. It knows nothing about Windows, so every race is testable.
+
+use crate::config::Trigger;
+use crate::keys::{is_shift, VK_CAPITAL, VK_ESCAPE, VK_LEFT, VK_RIGHT, VK_SPACE};
+
+/// While the bar is visible the timer checks at this pace that the letter is still held.
+pub const WATCH_MS: u32 = 200;
+/// A key whose key-up never arrived stops being tracked after this long without events.
+const STALE_MS: u64 = 1100;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Key {
+    pub vk: u32,
+    pub scan: u32,
+    pub extended: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Mods {
+    pub shift: bool,
+    pub caps: bool,
+    /// Ctrl, Alt or Win is down: the letter is part of a shortcut.
+    pub blocking: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct KeyEvent {
+    pub key: Key,
+    pub down: bool,
+    /// Milliseconds from any monotonic clock.
+    pub time: u64,
+    pub mods: Mods,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Out {
+    Backspace,
+    Text(String),
+    /// Key-down only: the physical key-up will follow on its own.
+    KeyDown(Key),
+    /// Key-down and key-up.
+    Tap(Key),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    Inject(Vec<Out>),
+    Show {
+        chars: Vec<String>,
+        selected: Option<usize>,
+    },
+    Select(usize),
+    Hide,
+    /// Starts (or restarts) a repeating timer, or stops it.
+    Timer(Option<u32>),
+    /// This character was inserted (for the usage counters).
+    Used(String),
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Step {
+    pub swallow: bool,
+    pub actions: Vec<Action>,
+}
+
+impl Step {
+    fn pass() -> Self {
+        Self::default()
+    }
+    fn swallow() -> Self {
+        Self {
+            swallow: true,
+            actions: Vec::new(),
+        }
+    }
+}
+
+/// Where the characters of a key come from.
+pub trait Source {
+    fn has(&self, vk: u32) -> bool;
+    fn chars(&self, vk: u32, upper: bool) -> Vec<String>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Settings {
+    pub trigger: Trigger,
+    pub input_delay_ms: u32,
+    pub hold_delay_ms: u32,
+    pub start_from_left: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum State {
+    Idle,
+    /// An eligible letter is held and already typed.
+    Armed {
+        letter: u32,
+    },
+    /// The trigger was swallowed; the bar appears when the timer fires.
+    Pending {
+        letter: u32,
+        trigger: Key,
+        upper: bool,
+        shift_at_start: bool,
+    },
+    Open {
+        letter: u32,
+        chars: Vec<String>,
+        selected: Option<usize>,
+        shift_at_start: bool,
+    },
+}
+
+pub struct Machine {
+    settings: Settings,
+    state: State,
+    /// Keys whose key-down was swallowed: their repeats and key-up are swallowed too.
+    swallowed: Vec<(u32, u64)>,
+    /// Letter still held after its gesture ended: its repeats are dropped, its key-up passes.
+    quiet: Option<(u32, u64)>,
+}
+
+impl Machine {
+    pub fn new(settings: Settings) -> Self {
+        Self {
+            settings,
+            state: State::Idle,
+            swallowed: Vec::new(),
+            quiet: None,
+        }
+    }
+
+    pub fn set_settings(&mut self, settings: Settings) {
+        self.settings = settings;
+    }
+
+    /// A gesture is in progress (the trigger was swallowed or the bar is visible).
+    pub fn active(&self) -> bool {
+        matches!(self.state, State::Pending { .. } | State::Open { .. })
+    }
+
+    pub fn idle(&self) -> bool {
+        self.state == State::Idle
+    }
+
+    /// This key-down would start a gesture. Lets the caller ask the system first.
+    pub fn would_trigger(&self, ev: &KeyEvent) -> bool {
+        ev.down && !ev.mods.blocking && matches!(self.state, State::Armed { .. }) && self.is_trigger(ev.key.vk)
+    }
+
+    /// Forgets everything without effects (the hook is being removed).
+    pub fn reset(&mut self) {
+        self.state = State::Idle;
+        self.swallowed.clear();
+        self.quiet = None;
+    }
+
+    /// Ends a gesture without inserting anything (focus moved, paused, locked).
+    pub fn cancel(&mut self, now: u64) -> Vec<Action> {
+        let actions = match self.state {
+            State::Pending { letter, .. } | State::Open { letter, .. } => {
+                self.quiet = Some((letter, now));
+                vec![Action::Hide, Action::Timer(None)]
+            }
+            State::Armed { .. } => vec![Action::Timer(None)],
+            State::Idle => Vec::new(),
+        };
+        self.state = State::Idle;
+        actions
+    }
+
+    fn is_trigger(&self, vk: u32) -> bool {
+        match self.settings.trigger {
+            Trigger::Space => vk == VK_SPACE,
+            Trigger::Arrows => vk == VK_LEFT || vk == VK_RIGHT,
+            Trigger::Both => vk == VK_SPACE || vk == VK_LEFT || vk == VK_RIGHT,
+            Trigger::Hold => false,
+        }
+    }
+
+    fn is_nav(&self, vk: u32) -> bool {
+        vk == VK_LEFT || vk == VK_RIGHT || (vk == VK_SPACE && self.settings.trigger != Trigger::Arrows)
+    }
+
+    fn hold_mode(&self) -> bool {
+        self.settings.trigger == Trigger::Hold
+    }
+
+    /// Moves to `Armed` if this key-down can own a gesture, to `Idle` otherwise.
+    fn arm(&mut self, ev: &KeyEvent, src: &dyn Source, actions: &mut Vec<Action>) {
+        let eligible = !ev.mods.blocking && src.has(ev.key.vk);
+        self.state = if eligible {
+            State::Armed { letter: ev.key.vk }
+        } else {
+            State::Idle
+        };
+        if self.hold_mode() {
+            actions.push(Action::Timer(eligible.then_some(self.settings.hold_delay_ms)));
+        }
+    }
+
+    fn unswallow(&mut self, vk: u32) {
+        self.swallowed.retain(|(k, _)| *k != vk);
+    }
+
+    fn initial_selection(&self, trigger: u32, backward: bool, len: usize) -> usize {
+        let last = len.saturating_sub(1);
+        match trigger {
+            VK_SPACE if backward => last,
+            VK_SPACE => 0,
+            _ if self.settings.start_from_left => 0,
+            VK_LEFT => (len / 2).saturating_sub(1),
+            _ => (len / 2).min(last),
+        }
+    }
+
+    fn moved(selected: Option<usize>, vk: u32, backward: bool, len: usize) -> usize {
+        let last = len.saturating_sub(1);
+        let back = vk == VK_LEFT || (vk == VK_SPACE && backward);
+        match (selected, back) {
+            (None, true) => last,
+            (None, false) => 0,
+            (Some(0), true) => last,
+            (Some(i), true) => i - 1,
+            (Some(i), false) if i >= last => 0,
+            (Some(i), false) => i + 1,
+        }
+    }
+
+    pub fn on_key(&mut self, ev: KeyEvent, src: &dyn Source) -> Step {
+        let vk = ev.key.vk;
+        if is_shift(vk) || vk == VK_CAPITAL {
+            return Step::pass();
+        }
+
+        if let Some(i) = self.swallowed.iter().position(|(k, _)| *k == vk) {
+            let fresh_press = ev.down && ev.time.saturating_sub(self.swallowed[i].1) > STALE_MS;
+            if !fresh_press {
+                if ev.down {
+                    self.swallowed[i].1 = ev.time;
+                } else {
+                    self.swallowed.remove(i);
+                }
+                return Step::swallow();
+            }
+            self.swallowed.remove(i);
+        }
+
+        if let Some((letter, seen)) = self.quiet {
+            if letter == vk {
+                if ev.down && ev.time.saturating_sub(seen) <= STALE_MS {
+                    self.quiet = Some((letter, ev.time));
+                    return Step::swallow();
+                }
+                self.quiet = None;
+                if !ev.down {
+                    return Step::pass();
+                }
+            }
+        }
+
+        let mut actions = Vec::new();
+        match std::mem::replace(&mut self.state, State::Idle) {
+            State::Idle => {
+                if ev.down {
+                    self.arm(&ev, src, &mut actions);
+                }
+                Step { swallow: false, actions }
+            }
+
+            State::Armed { letter } => {
+                if vk == letter {
+                    if ev.down {
+                        self.state = State::Armed { letter };
+                        return Step {
+                            swallow: self.hold_mode(),
+                            actions,
+                        };
+                    }
+                    if self.hold_mode() {
+                        actions.push(Action::Timer(None));
+                    }
+                    return Step { swallow: false, actions };
+                }
+                if !ev.down {
+                    self.state = State::Armed { letter };
+                    return Step::pass();
+                }
+                if self.is_trigger(vk) && !ev.mods.blocking {
+                    self.state = State::Pending {
+                        letter,
+                        trigger: ev.key,
+                        upper: ev.mods.shift != ev.mods.caps,
+                        shift_at_start: ev.mods.shift,
+                    };
+                    self.swallowed.push((vk, ev.time));
+                    actions.push(Action::Timer(Some(self.settings.input_delay_ms)));
+                    return Step { swallow: true, actions };
+                }
+                self.arm(&ev, src, &mut actions);
+                Step { swallow: false, actions }
+            }
+
+            State::Pending {
+                letter,
+                trigger,
+                upper,
+                shift_at_start,
+            } => {
+                if vk == letter {
+                    if ev.down {
+                        self.state = State::Pending {
+                            letter,
+                            trigger,
+                            upper,
+                            shift_at_start,
+                        };
+                        return Step::swallow();
+                    }
+                    // Released too soon: the user was just typing. Give the trigger back.
+                    self.unswallow(trigger.vk);
+                    actions.push(Action::Timer(None));
+                    actions.push(Action::Inject(vec![Out::Tap(trigger)]));
+                    return Step { swallow: false, actions };
+                }
+                if !ev.down {
+                    self.state = State::Pending {
+                        letter,
+                        trigger,
+                        upper,
+                        shift_at_start,
+                    };
+                    return Step::pass();
+                }
+                // Another key before the bar appeared: fast typing. Keep the order.
+                self.unswallow(trigger.vk);
+                actions.push(Action::Timer(None));
+                actions.push(Action::Inject(vec![Out::Tap(trigger), Out::KeyDown(ev.key)]));
+                self.arm(&ev, src, &mut actions);
+                Step { swallow: true, actions }
+            }
+
+            State::Open {
+                letter,
+                chars,
+                selected,
+                shift_at_start,
+            } => {
+                let picked = selected.and_then(|i| chars.get(i).cloned());
+                if vk == letter {
+                    if ev.down {
+                        self.state = State::Open {
+                            letter,
+                            chars,
+                            selected,
+                            shift_at_start,
+                        };
+                        return Step::swallow();
+                    }
+                    actions.push(Action::Hide);
+                    actions.push(Action::Timer(None));
+                    if let Some(c) = picked {
+                        actions.push(Action::Inject(vec![Out::Backspace, Out::Text(c.clone())]));
+                        actions.push(Action::Used(c));
+                    }
+                    return Step { swallow: false, actions };
+                }
+                if !ev.down {
+                    self.state = State::Open {
+                        letter,
+                        chars,
+                        selected,
+                        shift_at_start,
+                    };
+                    return Step::pass();
+                }
+                if vk == VK_ESCAPE {
+                    self.swallowed.push((vk, ev.time));
+                    self.quiet = Some((letter, ev.time));
+                    actions.push(Action::Hide);
+                    actions.push(Action::Timer(None));
+                    return Step { swallow: true, actions };
+                }
+                if self.is_nav(vk) && !chars.is_empty() {
+                    let backward = ev.mods.shift && !shift_at_start;
+                    let next = Self::moved(selected, vk, backward, chars.len());
+                    self.swallowed.push((vk, ev.time));
+                    actions.push(Action::Select(next));
+                    self.state = State::Open {
+                        letter,
+                        chars,
+                        selected: Some(next),
+                        shift_at_start,
+                    };
+                    return Step { swallow: true, actions };
+                }
+                // Any other key: insert the selection first, then the key.
+                self.quiet = Some((letter, ev.time));
+                actions.push(Action::Hide);
+                actions.push(Action::Timer(None));
+                let swallow = picked.is_some();
+                if let Some(c) = picked {
+                    actions.push(Action::Inject(vec![Out::Backspace, Out::Text(c.clone()), Out::KeyDown(ev.key)]));
+                    actions.push(Action::Used(c));
+                }
+                self.arm(&ev, src, &mut actions);
+                Step { swallow, actions }
+            }
+        }
+    }
+
+    /// The timer fired. `is_down` tells whether a key is physically held right now.
+    pub fn tick(&mut self, now: u64, mods: Mods, is_down: &dyn Fn(u32) -> bool, src: &dyn Source) -> Vec<Action> {
+        match std::mem::replace(&mut self.state, State::Idle) {
+            State::Idle => vec![Action::Timer(None)],
+
+            State::Armed { letter } => {
+                if !self.hold_mode() {
+                    self.state = State::Armed { letter };
+                    return vec![Action::Timer(None)];
+                }
+                let chars = src.chars(letter, mods.shift != mods.caps);
+                if !is_down(letter) || mods.blocking || chars.is_empty() {
+                    return vec![Action::Timer(None)];
+                }
+                let show = Action::Show {
+                    chars: chars.clone(),
+                    selected: None,
+                };
+                self.state = State::Open {
+                    letter,
+                    chars,
+                    selected: None,
+                    shift_at_start: mods.shift,
+                };
+                vec![show, Action::Timer(Some(WATCH_MS))]
+            }
+
+            State::Pending {
+                letter,
+                trigger,
+                upper,
+                shift_at_start,
+            } => {
+                let chars = src.chars(letter, upper);
+                if !is_down(letter) || chars.is_empty() {
+                    self.unswallow(trigger.vk);
+                    return vec![Action::Timer(None), Action::Inject(vec![Out::Tap(trigger)])];
+                }
+                let backward = mods.shift && !shift_at_start;
+                let selected = Some(self.initial_selection(trigger.vk, backward, chars.len()));
+                let show = Action::Show {
+                    chars: chars.clone(),
+                    selected,
+                };
+                self.state = State::Open {
+                    letter,
+                    chars,
+                    selected,
+                    shift_at_start,
+                };
+                vec![show, Action::Timer(Some(WATCH_MS))]
+            }
+
+            State::Open {
+                letter,
+                chars,
+                selected,
+                shift_at_start,
+            } => {
+                if is_down(letter) {
+                    self.state = State::Open {
+                        letter,
+                        chars,
+                        selected,
+                        shift_at_start,
+                    };
+                    return Vec::new();
+                }
+                // The key-up was lost (focus went to a window that hides its keys).
+                self.quiet = Some((letter, now));
+                vec![Action::Hide, Action::Timer(None)]
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::keys::{VK_CONTROL, VK_LSHIFT};
+    use std::collections::HashSet;
+
+    const A: u32 = 0x41;
+    const E: u32 = 0x45;
+    const N: u32 = 0x4E;
+    const X: u32 = 0x58;
+
+    struct Table;
+    impl Source for Table {
+        fn has(&self, vk: u32) -> bool {
+            !self.chars(vk, false).is_empty()
+        }
+        fn chars(&self, vk: u32, upper: bool) -> Vec<String> {
+            let list: &[&str] = match vk {
+                A => &["á", "à", "â", "ã"],
+                E => &["é"],
+                N => &["ñ"],
+                _ => &[],
+            };
+            list.iter().map(|c| if upper { c.to_uppercase() } else { c.to_string() }).collect()
+        }
+    }
+
+    /// A pretend keyboard and text field.
+    struct Sim {
+        m: Machine,
+        text: String,
+        bar: Option<(Vec<String>, Option<usize>)>,
+        timer: Option<u32>,
+        now: u64,
+        down: HashSet<u32>,
+        caps: bool,
+        used: Vec<String>,
+    }
+
+    impl Sim {
+        fn new(trigger: Trigger) -> Self {
+            let settings = Settings {
+                trigger,
+                input_delay_ms: 300,
+                hold_delay_ms: 500,
+                start_from_left: true,
+            };
+            Self {
+                m: Machine::new(settings),
+                text: String::new(),
+                bar: None,
+                timer: None,
+                now: 1000,
+                down: HashSet::new(),
+                caps: false,
+                used: Vec::new(),
+            }
+        }
+
+        fn mods(&self) -> Mods {
+            Mods {
+                shift: self.down.contains(&VK_LSHIFT),
+                caps: self.caps,
+                blocking: self.down.contains(&VK_CONTROL),
+            }
+        }
+
+        fn type_key(&mut self, vk: u32) {
+            let mods = self.mods();
+            match vk {
+                0x41..=0x5A => {
+                    let c = (vk as u8 + 32) as char;
+                    self.text.push(if mods.shift != mods.caps { c.to_ascii_uppercase() } else { c });
+                }
+                VK_SPACE => self.text.push(' '),
+                VK_LEFT => self.text.push('<'),
+                VK_RIGHT => self.text.push('>'),
+                _ => {}
+            }
+        }
+
+        fn apply(&mut self, actions: Vec<Action>) {
+            for action in actions {
+                match action {
+                    Action::Inject(outs) => {
+                        for out in outs {
+                            match out {
+                                Out::Backspace => {
+                                    self.text.pop();
+                                }
+                                Out::Text(t) => self.text.push_str(&t),
+                                Out::KeyDown(k) | Out::Tap(k) => self.type_key(k.vk),
+                            }
+                        }
+                    }
+                    Action::Show { chars, selected } => self.bar = Some((chars, selected)),
+                    Action::Select(i) => self.bar.as_mut().expect("select without bar").1 = Some(i),
+                    Action::Hide => self.bar = None,
+                    Action::Timer(t) => self.timer = t,
+                    Action::Used(c) => self.used.push(c),
+                }
+            }
+        }
+
+        fn event(&mut self, vk: u32, down: bool) -> bool {
+            self.now += 10;
+            let key = Key {
+                vk,
+                scan: 0,
+                extended: false,
+            };
+            let step = self.m.on_key(
+                KeyEvent {
+                    key,
+                    down,
+                    time: self.now,
+                    mods: self.mods(),
+                },
+                &Table,
+            );
+            if down && !step.swallow {
+                self.type_key(vk);
+            }
+            self.apply(step.actions);
+            step.swallow
+        }
+
+        fn press(&mut self, vk: u32) -> bool {
+            self.down.insert(vk);
+            self.event(vk, true)
+        }
+
+        fn release(&mut self, vk: u32) -> bool {
+            self.down.remove(&vk);
+            self.event(vk, false)
+        }
+
+        fn wait(&mut self, ms: u64) {
+            self.now += ms;
+        }
+
+        /// The timer fires.
+        fn fire(&mut self) {
+            assert!(self.timer.is_some(), "no timer is running");
+            self.now += u64::from(self.timer.unwrap());
+            let down = self.down.clone();
+            let actions = self.m.tick(self.now, self.mods(), &|vk| down.contains(&vk), &Table);
+            self.apply(actions);
+        }
+
+        fn selected(&self) -> Option<&str> {
+            let (chars, sel) = self.bar.as_ref()?;
+            sel.map(|i| chars[i].as_str())
+        }
+    }
+
+    #[test]
+    fn letter_space_hold_release_inserts_the_accent() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(N);
+        assert!(s.press(VK_SPACE));
+        assert_eq!(s.timer, Some(300));
+        assert!(s.bar.is_none(), "the bar waits for the delay");
+        s.fire();
+        assert_eq!(s.selected(), Some("ñ"));
+        assert!(s.release(VK_SPACE), "the key-up of a swallowed key is swallowed too");
+        assert!(!s.release(N));
+        assert_eq!(s.text, "ñ");
+        assert!(s.bar.is_none() && s.timer.is_none() && s.m.idle());
+        assert_eq!(s.used, ["ñ"]);
+    }
+
+    #[test]
+    fn plain_typing_is_untouched() {
+        let mut s = Sim::new(Trigger::Space);
+        for vk in [N, VK_SPACE, E, X] {
+            assert!(!s.press(vk));
+            assert!(!s.release(vk));
+        }
+        assert_eq!(s.text, "n ex");
+        assert!(s.timer.is_none());
+    }
+
+    #[test]
+    fn false_start_gives_the_space_back() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(N);
+        s.press(VK_SPACE);
+        s.release(N);
+        assert_eq!(s.text, "n ");
+        assert!(s.timer.is_none() && s.bar.is_none());
+        assert!(!s.release(VK_SPACE), "the space was sent whole, so its key-up passes");
+        s.press(E);
+        assert_eq!(s.text, "n e");
+    }
+
+    #[test]
+    fn fast_rollover_keeps_the_order() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(N);
+        s.press(VK_SPACE);
+        assert!(s.press(E), "the key is swallowed and sent again after the space");
+        assert_eq!(s.text, "n e");
+        s.press(X);
+        s.release(N);
+        s.release(VK_SPACE);
+        s.release(E);
+        s.release(X);
+        assert_eq!(s.text, "n ex");
+        assert!(s.bar.is_none() && s.timer.is_none());
+    }
+
+    #[test]
+    fn rollover_into_a_new_gesture_still_works() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(N);
+        s.press(VK_SPACE);
+        s.press(E);
+        s.release(N);
+        s.release(VK_SPACE);
+        s.press(VK_SPACE);
+        s.fire();
+        s.release(E);
+        assert_eq!(s.text, "n é");
+    }
+
+    #[test]
+    fn delay_elapsed_with_letter_already_released_is_a_false_start() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(N);
+        s.press(VK_SPACE);
+        s.down.remove(&N);
+        s.fire();
+        assert_eq!(s.text, "n ");
+        assert!(s.bar.is_none() && s.timer.is_none());
+    }
+
+    #[test]
+    fn repeats_are_swallowed_during_the_gesture_and_do_not_navigate() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(A);
+        s.press(VK_SPACE);
+        assert!(s.press(A) && s.press(VK_SPACE), "repeats while waiting");
+        s.fire();
+        assert_eq!(s.selected(), Some("á"));
+        assert!(s.press(A) && s.press(VK_SPACE), "repeats with the bar open");
+        assert_eq!(s.selected(), Some("á"));
+        s.release(VK_SPACE);
+        s.press(VK_SPACE);
+        assert_eq!(s.selected(), Some("à"));
+        s.release(A);
+        assert_eq!(s.text, "à");
+    }
+
+    #[test]
+    fn letters_repeated_before_the_trigger_lose_only_the_last_one() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(N);
+        s.press(N);
+        s.press(N);
+        s.press(VK_SPACE);
+        s.fire();
+        s.release(N);
+        assert_eq!(s.text, "nnñ");
+    }
+
+    #[test]
+    fn trigger_still_held_after_the_commit_types_nothing() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(N);
+        s.press(VK_SPACE);
+        s.fire();
+        s.release(N);
+        assert!(s.press(VK_SPACE) && s.press(VK_SPACE));
+        assert!(s.release(VK_SPACE));
+        assert!(!s.press(VK_SPACE), "a new press works again");
+        assert_eq!(s.text, "ñ ");
+    }
+
+    #[test]
+    fn space_and_arrows_move_the_selection_and_wrap() {
+        let mut s = Sim::new(Trigger::Both);
+        s.press(A);
+        s.press(VK_SPACE);
+        s.fire();
+        s.release(VK_SPACE);
+        s.press(VK_RIGHT);
+        s.release(VK_RIGHT);
+        assert_eq!(s.selected(), Some("à"));
+        s.press(VK_LEFT);
+        s.release(VK_LEFT);
+        s.press(VK_LEFT);
+        s.release(VK_LEFT);
+        assert_eq!(s.selected(), Some("ã"), "wraps to the end");
+        s.press(VK_SPACE);
+        assert_eq!(s.selected(), Some("á"), "wraps to the start");
+        s.press(VK_LSHIFT);
+        s.release(VK_SPACE);
+        s.press(VK_SPACE);
+        assert_eq!(s.selected(), Some("ã"), "shift goes backwards");
+        s.release(A);
+        assert_eq!(s.text, "ã");
+    }
+
+    #[test]
+    fn uppercase_with_shift_or_caps_lock() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(VK_LSHIFT);
+        s.press(N);
+        s.press(VK_SPACE);
+        s.fire();
+        assert_eq!(s.selected(), Some("Ñ"));
+        s.press(VK_SPACE);
+        assert_eq!(s.selected(), Some("Ñ"), "shift held from the start does not reverse");
+        s.release(N);
+        assert_eq!(s.text, "Ñ");
+
+        let mut s = Sim::new(Trigger::Space);
+        s.caps = true;
+        s.press(E);
+        s.press(VK_SPACE);
+        s.fire();
+        s.release(E);
+        assert_eq!(s.text, "É");
+    }
+
+    #[test]
+    fn arrows_start_from_the_middle_when_configured() {
+        let mut s = Sim::new(Trigger::Arrows);
+        s.m.set_settings(Settings {
+            trigger: Trigger::Arrows,
+            input_delay_ms: 300,
+            hold_delay_ms: 500,
+            start_from_left: false,
+        });
+        s.press(A);
+        assert!(s.press(VK_RIGHT));
+        s.fire();
+        assert_eq!(s.selected(), Some("â"));
+        s.release(A);
+        assert_eq!(s.text, "â");
+
+        let mut s = Sim::new(Trigger::Arrows);
+        s.press(A);
+        assert!(!s.press(VK_SPACE), "space is not a trigger in arrows mode");
+        s.release(VK_SPACE);
+        s.release(A);
+        s.press(A);
+        s.press(VK_LEFT);
+        s.release(A);
+        assert_eq!(s.text, "a a<", "a false start gives the arrow back");
+    }
+
+    #[test]
+    fn another_key_inserts_the_selection_first() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(N);
+        s.press(VK_SPACE);
+        s.fire();
+        assert!(s.press(X));
+        assert_eq!(s.text, "ñx");
+        assert!(s.bar.is_none());
+        assert!(s.press(N), "the old letter is still held: its repeats are dropped");
+        assert!(!s.release(N));
+        s.release(X);
+        s.press(N);
+        assert_eq!(s.text, "ñxn");
+    }
+
+    #[test]
+    fn escape_cancels_and_keeps_the_plain_letter() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(N);
+        s.press(VK_SPACE);
+        s.fire();
+        assert!(s.press(VK_ESCAPE));
+        assert!(s.bar.is_none() && s.timer.is_none());
+        assert!(s.press(N), "repeats of the held letter are dropped");
+        assert!(s.release(VK_ESCAPE));
+        assert!(!s.release(N));
+        assert_eq!(s.text, "n");
+        assert!(s.used.is_empty());
+        assert!(!s.press(VK_ESCAPE), "escape works normally afterwards");
+    }
+
+    #[test]
+    fn lost_key_up_closes_the_bar() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(N);
+        s.press(VK_SPACE);
+        s.fire();
+        assert_eq!(s.timer, Some(WATCH_MS));
+        s.fire();
+        assert!(s.bar.is_some(), "still held: stays open");
+        s.down.clear();
+        s.fire();
+        assert!(s.bar.is_none() && s.timer.is_none() && s.m.idle());
+        assert_eq!(s.text, "n");
+        s.wait(2000);
+        assert!(!s.press(VK_SPACE), "a stale swallowed key does not eat the next press");
+        assert!(!s.press(N));
+        assert_eq!(s.text, "n n");
+    }
+
+    #[test]
+    fn cancel_closes_without_inserting() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(N);
+        s.press(VK_SPACE);
+        let now = s.now;
+        let actions = s.m.cancel(now);
+        s.apply(actions);
+        assert!(s.timer.is_none() && !s.m.active());
+        s.release(N);
+        s.release(VK_SPACE);
+        assert_eq!(s.text, "n", "the pending space is dropped with the gesture");
+
+        s.press(N);
+        s.press(VK_SPACE);
+        s.fire();
+        let now = s.now;
+        let actions = s.m.cancel(now);
+        s.apply(actions);
+        assert!(s.bar.is_none());
+        s.release(N);
+        assert_eq!(s.text, "nn");
+    }
+
+    #[test]
+    fn shortcuts_never_start_a_gesture() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(VK_CONTROL);
+        s.press(N);
+        assert!(!s.press(VK_SPACE));
+        assert!(s.timer.is_none());
+        s.release(VK_SPACE);
+        s.release(N);
+        s.release(VK_CONTROL);
+
+        s.press(N);
+        s.press(VK_CONTROL);
+        assert!(!s.press(VK_SPACE), "a modifier pressed after the letter disarms it");
+    }
+
+    #[test]
+    fn modifier_during_the_wait_is_sent_after_the_space() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(N);
+        s.press(VK_SPACE);
+        s.down.insert(VK_CONTROL);
+        s.now += 10;
+        let key = Key {
+            vk: VK_CONTROL,
+            scan: 0x1D,
+            extended: false,
+        };
+        let mods = Mods {
+            blocking: true,
+            ..Mods::default()
+        };
+        let step = s.m.on_key(
+            KeyEvent {
+                key,
+                down: true,
+                time: s.now,
+                mods,
+            },
+            &Table,
+        );
+        assert!(step.swallow);
+        let trigger = Key {
+            vk: VK_SPACE,
+            scan: 0,
+            extended: false,
+        };
+        assert!(step.actions.contains(&Action::Inject(vec![Out::Tap(trigger), Out::KeyDown(key)])));
+        assert!(s.m.idle());
+    }
+
+    #[test]
+    fn keys_without_characters_never_arm() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(X);
+        assert!(!s.press(VK_SPACE));
+        assert!(s.timer.is_none());
+        assert_eq!(s.text, "x ");
+    }
+
+    #[test]
+    fn would_trigger_only_when_armed() {
+        let mut s = Sim::new(Trigger::Space);
+        let space = |s: &Sim| KeyEvent {
+            key: Key {
+                vk: VK_SPACE,
+                scan: 0,
+                extended: false,
+            },
+            down: true,
+            time: s.now,
+            mods: s.mods(),
+        };
+        assert!(!s.m.would_trigger(&space(&s)));
+        s.press(N);
+        assert!(s.m.would_trigger(&space(&s)));
+        s.m.reset();
+        assert!(!s.m.would_trigger(&space(&s)));
+    }
+
+    #[test]
+    fn hold_mode_opens_after_the_hold_and_needs_a_choice() {
+        let mut s = Sim::new(Trigger::Hold);
+        assert!(!s.press(A));
+        assert_eq!(s.timer, Some(500));
+        assert!(s.press(A), "repeats are swallowed in hold mode");
+        s.fire();
+        assert_eq!(s.bar.as_ref().map(|b| b.1), Some(None));
+        s.press(VK_RIGHT);
+        s.release(VK_RIGHT);
+        s.press(VK_RIGHT);
+        assert_eq!(s.selected(), Some("à"));
+        s.release(A);
+        assert_eq!(s.text, "à");
+
+        let mut s = Sim::new(Trigger::Hold);
+        s.press(A);
+        s.fire();
+        s.release(A);
+        assert_eq!(s.text, "a", "released without choosing: nothing changes");
+        assert!(s.bar.is_none() && s.timer.is_none());
+
+        let mut s = Sim::new(Trigger::Hold);
+        s.press(A);
+        s.release(A);
+        assert!(s.timer.is_none(), "a tap stops the timer");
+        s.press(A);
+        s.press(X);
+        assert!(s.timer.is_none());
+        assert_eq!(s.text, "aax");
+
+        let mut s = Sim::new(Trigger::Hold);
+        s.press(A);
+        s.fire();
+        assert!(!s.press(X), "no selection: the key just passes");
+        assert!(s.bar.is_none());
+        assert_eq!(s.text, "ax");
+    }
+}
