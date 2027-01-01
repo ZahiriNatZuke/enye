@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/ZahiriNatZuke/enye/security/advisories/new
+    about: Please report vulnerabilities privately, not as a public issue.
+  - name: Guide (English and Spanish)
+    url: https://github.com/ZahiriNatZuke/enye/wiki
+    about: Installation, usage, settings, game mode and troubleshooting.

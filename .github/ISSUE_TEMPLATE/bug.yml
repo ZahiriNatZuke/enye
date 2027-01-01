@@ -1,0 +1,30 @@
+name: Bug report
+description: Something does not work as it should (you can write in English or Spanish)
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Enye version
+      description: Shown in Settings, About.
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 24H2
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Steps, what you expected and what you got. Do not paste private text you were typing.
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: Application where it happened
+      placeholder: for example a browser, a terminal or a game
