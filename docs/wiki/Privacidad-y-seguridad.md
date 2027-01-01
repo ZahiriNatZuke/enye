@@ -1,0 +1,38 @@
+# Privacidad y seguridad
+
+> In English: [Privacy and security](Privacy-and-security)
+
+Un programa que escucha el teclado merece una explicación clara de lo que hace.
+
+## Qué ve y qué guarda Enye
+
+- **Teclas.** El programa residente (`enye.exe`) ve todas las teclas mientras su escucha está activa, como cualquier
+  herramienta de este tipo. Las usa solo para seguir el gesto. **No** las guarda, no las registra y no las envía.
+- **Contadores de uso.** Con **Ordenar por uso** activado, Enye recuerda cuántas veces elegiste cada carácter de la
+  barra y cuál elegiste más recientemente, en `usage.json`. Sin fechas ni horas. Esto también ocurre si eliges un
+  carácter en un campo de contraseña. Al apagar la opción, el fichero se vacía.
+- **El programa en primer plano.** Para saber si hay un juego delante, Enye lee la ruta del programa dueño de la
+  ventana activa. No se guarda nada.
+- **Configuración.** `config.json` y `usage.json`, en `%APPDATA%\Enye` o en la carpeta `data` en modo portable.
+
+## Lo que Enye nunca hace
+
+- `enye.exe` **no tiene código de red**: no puede conectarse a ningún sitio.
+- Nunca pide permisos de administrador. Por eso no funciona dentro de ventanas que corren como administrador.
+- Solo abre otros procesos con el permiso de leer la ruta de su ejecutable, nunca su memoria.
+- No tiene telemetría, ni informes de fallos, ni actualización automática.
+
+La ventana de configuración (`enye-settings.exe`) es un programa aparte que solo corre mientras está abierta. Está
+hecha con Tauri y el runtime WebView2 de Windows, carga solo sus propios ficheros y no hace peticiones a internet.
+
+## Cómo se construye
+
+- Las dependencias están fijadas a versiones exactas y se revisan en cada cambio (licencias, avisos, orígenes).
+- La compilación activa la protección de flujo de control y la aleatorización de direcciones, enlaza el runtime de C de
+  forma estática y carga las bibliotecas del sistema solo desde la carpeta de Windows.
+- Las versiones las construye y firma un flujo público; mira [Verificar una descarga](Verificar-una-descarga).
+
+## Avisar de un problema
+
+Mira la [política de seguridad](https://github.com/ZahiriNatZuke/enye/blob/main/SECURITY.es.md). Por favor, no abras
+una incidencia pública para una vulnerabilidad.

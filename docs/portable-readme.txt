@@ -1,0 +1,16 @@
+Enye - accent picker for Windows
+
+Run enye.exe. It stays in the notification area (tray).
+Hold a letter, press Space, pick the character, release the letter.
+Right-click the tray icon for Settings, Pause and Exit.
+
+This folder is portable: because of the empty file named "portable", the
+settings are kept in the "data" folder right here, so you can carry the whole
+folder on a USB drive. Delete the "portable" file if you prefer the settings in
+your Windows profile (%APPDATA%\Enye).
+
+To start it with Windows: Settings > General > Start with Windows.
+To remove it: turn that switch off, exit from the tray icon and delete this
+folder.
+
+Guide, source code and licence: https://github.com/ZahiriNatZuke/enye

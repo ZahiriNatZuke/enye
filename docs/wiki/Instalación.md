@@ -1,0 +1,53 @@
+# Instalación
+
+> In English: [Installation](Installation)
+
+## Requisitos
+
+- Windows 10 (versión 1809 o posterior) o Windows 11, de 64 bits. Enye está probado en Windows 11.
+- La ventana de configuración necesita el runtime de Microsoft Edge WebView2. Windows 11 lo incluye; en Windows 10
+  suele llegar con Microsoft Edge.
+- No hacen falta permisos de administrador.
+
+## Descargar y ejecutar
+
+1. Baja `Enye-<versión>-portable-x64.zip` de la
+   [última versión](https://github.com/ZahiriNatZuke/enye/releases/latest).
+2. Si quieres, [verifica la descarga](Verificar-una-descarga).
+3. Descomprímelo en una carpeta que vayas a conservar, por ejemplo `Documentos\Enye`.
+4. Ejecuta `enye.exe`. Aparece un icono con una **ñ** en el área de notificación.
+
+SmartScreen puede avisar la primera vez porque los programas no llevan un certificado de firma de pago. Si la descarga
+se verificó, elige **Más información → Ejecutar de todas formas**.
+
+## Modo portable
+
+El zip es portable. Trae un fichero vacío llamado `portable`; mientras ese fichero esté junto a `enye.exe`, Enye guarda
+su configuración en una carpeta `data` en ese mismo sitio. Puedes llevar la carpeta entera en un USB y no se escribe
+nada en el perfil del equipo.
+
+Borra el fichero `portable` si prefieres la configuración en tu perfil de Windows (`%APPDATA%\Enye`). La configuración
+no se mueve sola: copia `config.json` de una carpeta a la otra si cambias.
+
+## Arrancar con Windows
+
+Abre **Configuración** desde el icono de la bandeja y activa **General → Iniciar con Windows**. Añade una entrada solo
+para tu usuario (`HKCU\...\Run`, valor `Enye`) que apunta a la carpeta donde está ahora `enye.exe`. Si mueves la
+carpeta, apaga el interruptor y vuelve a encenderlo.
+
+## Actualizar
+
+Sal de Enye desde el icono de la bandeja, sustituye `enye.exe` y `enye-settings.exe` por los nuevos y vuelve a
+arrancarlo. La configuración se conserva. No hay actualización automática.
+
+## Desinstalar
+
+1. Apaga **Iniciar con Windows**.
+2. Sal desde el icono de la bandeja.
+3. Borra la carpeta del programa. Si no estabas en modo portable, borra también `%APPDATA%\Enye`.
+
+## Si vienes de Quick Accent de PowerToys
+
+Las dos herramientas reaccionan al mismo gesto, así que deja activa solo una. **Configuración → Acerca de → Importar de
+PowerToys** copia la tecla de activación, los retardos, la posición de la barra, los conjuntos de caracteres y las
+aplicaciones excluidas.

@@ -1,0 +1,53 @@
+# Build from source
+
+> En español: [Compilar desde el código](Compilar-desde-el-código)
+
+## What you need
+
+- Windows 10 or 11, 64-bit.
+- [Rust](https://rustup.rs/). The exact version is in `rust-toolchain.toml` and `rustup` installs it on its own.
+- Visual Studio Build Tools with "Desktop development with C++" (the MSVC linker, the resource compiler and a Windows
+  SDK).
+- To run the settings window: the WebView2 runtime. Node.js is only needed for `scripts/check-repo.mjs`.
+
+There are no npm packages: the settings window is plain HTML, CSS and JavaScript embedded at build time.
+
+## Commands
+
+```powershell
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo fmt --all -- --check
+node scripts\check-repo.mjs
+cargo build --release --locked
+pwsh scripts\package.ps1     # dist\Enye with both programs
+pwsh scripts\install.ps1     # copies them to %LOCALAPPDATA%\Programs\Enye and starts Enye
+pwsh scripts\install.ps1 -Uninstall
+```
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `crates/core` | Logic without Windows calls: the gesture state machine, character tables, settings, game detection. All unit tests are here |
+| `crates/agent` | `enye.exe`: keyboard hook, bar, tray icon. One thread, Win32 declared by hand |
+| `crates/settings` | `enye-settings.exe`: the Tauri window; `ui/` holds the interface and `ui/i18n.js` its texts |
+| `scripts` | Packaging, local install and repository rules |
+| `.github/workflows` | `ci.yml` (every change) and `release.yml` (tags) |
+
+## Testing the real thing
+
+The state machine is tested with a simulated keyboard (`cargo test`). Two more tools exercise the real program:
+
+- `enye.exe --selftest space` (or `arrows`) opens a small text box, types into it through the real keyboard hook and
+  checks the result. It takes the keyboard focus for a few seconds and refuses to run while another Enye is active.
+- `enye.exe --probe` does the gesture from a second process against the Enye that is already running.
+
+## Releasing
+
+1. Set the version in `Cargo.toml`, `crates/settings/tauri.conf.json`, `crates/agent/enye.rc` and
+   `crates/agent/enye.manifest`, and add the entry to `CHANGELOG.md`. `node scripts\check-repo.mjs` checks that they
+   agree.
+2. Merge to `main` through a pull request with green checks.
+3. Push a tag `vX.Y.Z` on that commit. The release workflow does the rest; see
+   [docs/signing.en.md](https://github.com/ZahiriNatZuke/enye/blob/main/docs/signing.en.md).
