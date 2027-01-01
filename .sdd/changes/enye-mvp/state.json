@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "slug": "enye-mvp",
+  "title": "Enye: selector de acentos ligero para Windows",
+  "mode": "standard",
+  "traceability": "strict",
+  "status": "verifying",
+  "createdAt": "2027-01-01T20:52:23.533Z",
+  "updatedAt": "2027-01-01T21:35:58.637Z",
+  "gates": {
+    "spec": {
+      "status": "approved",
+      "updatedAt": "2027-01-01T21:31:37.401Z",
+      "evidence": "REQ-007 reworded after plan review 2 to match the design (full screen refuses the gesture, hook stays); otherwise unchanged",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "approved",
+      "updatedAt": "2027-01-01T21:35:51.018Z",
+      "evidence": "Plan review 3 (clean-context reviewer): approve; the 7 blockers of review 1 and the 2 changes of review 2 are resolved, see review.md",
+      "actor": "user"
+    },
+    "quality": {
+      "status": "approved",
+      "updatedAt": "2027-01-01T21:35:58.637Z",
+      "evidence": "sdd check green; cargo test 41 pass, clippy -D warnings clean, fmt check clean, release build ok, self-test space and arrows ok (verification.md)",
+      "actor": "user"
+    },
+    "conformance": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "memory": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2027-01-01T20:52:23.533Z",
+      "reason": "SDD change created"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "researching",
+      "at": "2027-01-01T21:30:36.470Z",
+      "reason": "Request recorded in brief.md; research started"
+    },
+    {
+      "type": "transition",
+      "from": "researching",
+      "to": "specifying",
+      "at": "2027-01-01T21:30:36.730Z",
+      "reason": "research.md complete: PowerToys source read, 6 alternatives reviewed, local measurements and game signals checked"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2027-01-01T21:30:36.942Z",
+      "evidence": "spec.md has 9 verifiable requirements with method, scenarios, edge cases and non-goals; supported by research.md (PowerToys source, issues #31684 #35803 #31988, measurements on this PC)",
+      "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2027-01-01T21:31:37.401Z",
+      "evidence": "REQ-007 reworded after plan review 2 to match the design (full screen refuses the gesture, hook stays); otherwise unchanged",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2027-01-01T21:35:50.795Z",
+      "reason": "spec approved"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2027-01-01T21:35:51.018Z",
+      "evidence": "Plan review 3 (clean-context reviewer): approve; the 7 blockers of review 1 and the 2 changes of review 2 are resolved, see review.md",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "plan-review",
+      "at": "2027-01-01T21:35:57.284Z",
+      "reason": "plan approved after review 3; tasks T1-T6 done and verified"
+    },
+    {
+      "type": "transition",
+      "from": "plan-review",
+      "to": "implementing",
+      "at": "2027-01-01T21:35:57.744Z",
+      "reason": "plan approved after review 3; tasks T1-T6 done and verified"
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2027-01-01T21:35:58.194Z",
+      "reason": "plan approved after review 3; tasks T1-T6 done and verified"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2027-01-01T21:35:58.637Z",
+      "evidence": "sdd check green; cargo test 41 pass, clippy -D warnings clean, fmt check clean, release build ok, self-test space and arrows ok (verification.md)",
+      "actor": "user"
+    }
+  ]
+}
