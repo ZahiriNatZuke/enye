@@ -2,7 +2,7 @@
 "use strict";
 
 const invoke = window.__TAURI__.core.invoke;
-const ICONS = { general: "\uE713", activation: "\uE765", characters: "\uE8D2", bar: "\uE90E", games: "\uE7FC", about: "\uE946", warning: "\uE7BA" };
+const ICONS = { general: "\uE713", activation: "\uE765", characters: "\uE8D2", bar: "\uE90E", games: "\uE7FC", about: "\uE946", warning: "\uE7BA", remove: "\uE74D", open: "\uE8A7" };
 const PAGES = ["general", "activation", "characters", "bar", "games", "about"];
 const POSITIONS = [
   ["top-left", "tl"], ["top-center", "tc"], ["top-right", "tr"],
@@ -122,8 +122,8 @@ function itemRows(key, emptyText) {
   const items = state.config[key];
   if (!items.length) return el("div", { class: "empty" }, emptyText);
   return el("div", { class: "row-list" }, items.map(item => el("div", { class: "row" },
-    el("span", { class: "grow mono" }, item),
-    el("button", { class: "button", onclick: () => change({ [key]: items.filter(i => i !== item) }) }, t("remove")))));
+    el("span", { class: "grow" }, item),
+    el("button", { class: "icon-button", title: t("remove"), "aria-label": `${t("remove")} ${item}`, onclick: () => change({ [key]: items.filter(i => i !== item) }) }, icon("remove")))));
 }
 
 const keyLabel = name => (name.length === 1 ? name.toUpperCase() : t("keyNames")[name] || name);
@@ -189,9 +189,8 @@ const pages = {
       el("p", { class: "lead" }, t("setsLead")),
       el("div", { class: "group" }, ordered.map(set => {
         const on = active.includes(set.id);
-        const preview = [...new Set(set.entries.flatMap(([, chars]) => chars))].slice(0, 14);
-        return card(lang() === "es" ? set.nameEs : set.nameEn,
-          el("div", { class: "chips", style: "margin-top:6px" }, preview.map(c => el("span", { class: "chip small" }, c))),
+        const preview = [...new Set(set.entries.flatMap(([, chars]) => chars))];
+        return card(lang() === "es" ? set.nameEs : set.nameEn, el("div", { class: "preview", "aria-hidden": "true" }, preview.map(c => el("span", null, c))),
           toggle(on, v => change({ sets: v ? [...active, set.id] : active.filter(id => id !== set.id) }), lang() === "es" ? set.nameEs : set.nameEn));
       })),
       el("h2", null, t("customTitle")),
@@ -231,7 +230,7 @@ const pages = {
         toggleCard("detectWindowsGames", "winGames", t("winGamesDesc")(state.gamesKnown), { sub: true, disabled: off }),
         toggleCard("detectGameFolders", "folders", t("foldersDesc"), { sub: true, disabled: off }),
         toggleCard("detectFullscreen", "fullscreen", t("fullscreenDesc"), { sub: true, disabled: off })),
-      el("h2", null, t("excluded")),
+      el("h2", null, t("excluded"), state.config.excludedApps.length ? el("span", { class: "count" }, String(state.config.excludedApps.length)) : null),
       el("div", { class: "card block" },
         el("div", { class: "card-desc" }, t("excludedLead")),
         addRow("excludedApps", t("exeName"), pickerButton),
@@ -250,6 +249,7 @@ const pages = {
     return [
       el("div", { class: "group" },
         card("Enye", `${t("version")} ${state.version}`, null, { icon: "about" }),
+        card(t("guide"), t("guideDesc"), el("button", { class: "button", onclick: () => invoke("open_guide") }, t("open"))),
         state.powertoysFound && card(t("importTitle"), transient.importMessage || t("importDesc"),
           el("button", { class: "button", onclick: importPowerToys }, t("importButton"))),
         card(state.portable ? t("portableFolder") : t("configFolder"),

@@ -2,7 +2,7 @@
 const TEXTS = {
   es: {
     navGeneral: "General", navActivation: "Activación", navCharacters: "Caracteres", navBar: "Barra", navGames: "Juegos", navAbout: "Acerca de",
-    running: "En ejecución", stopped: "Detenido", on: "Sí", off: "No",
+    running: "En ejecución", stopped: "Detenido", on: "Activado", off: "Desactivado",
     notRunning: "Enye no está en ejecución. Los cambios se guardan, pero no hay nada escuchando el teclado.",
     start: "Iniciar", agentMissing: "No se encontró enye.exe junto a esta ventana.",
     ptConflict: "Quick Accent de PowerToys está activado. Los dos reaccionan al mismo gesto: desactiva uno de ellos.",
@@ -34,6 +34,7 @@ const TEXTS = {
     excluded: "Aplicaciones excluidas", excludedLead: "Enye nunca se activa en estas aplicaciones, aunque el modo juego esté apagado.",
     exeName: "Nombre del programa, por ejemplo juego.exe", pickOpen: "Elegir de las abiertas", noExcluded: "Ninguna aplicación excluida.", noApps: "No hay otras aplicaciones abiertas.",
     version: "Versión", configFolder: "Carpeta de configuración",
+    guide: "Guía y código fuente", guideDesc: "Instalación, uso, modo juego y solución de problemas, en español e inglés.", open: "Abrir",
     portableFolder: "Modo portable", portableDesc: "La configuración viaja en esta carpeta, junto al programa. Borra el fichero «portable» para guardarla en tu perfil.",
     importTitle: "Importar de PowerToys", importDesc: "Copia la configuración actual de Quick Accent: tecla, retardos, posición, conjuntos y aplicaciones excluidas.",
     importButton: "Importar", importDone: "Configuración importada.", importSkipped: "Conjuntos que Enye no trae: ", importMissing: "No se encontró la configuración de Quick Accent.",
@@ -75,6 +76,7 @@ const TEXTS = {
     excluded: "Excluded applications", excludedLead: "Enye never activates in these applications, even with game mode off.",
     exeName: "Program name, for example game.exe", pickOpen: "Pick from open apps", noExcluded: "No excluded applications.", noApps: "No other applications are open.",
     version: "Version", configFolder: "Configuration folder",
+    guide: "Guide and source code", guideDesc: "Installation, usage, game mode and troubleshooting, in English and Spanish.", open: "Open",
     portableFolder: "Portable mode", portableDesc: "The settings travel in this folder, next to the program. Delete the “portable” file to keep them in your profile.",
     importTitle: "Import from PowerToys", importDesc: "Copies the current Quick Accent settings: key, delays, position, sets and excluded applications.",
     importButton: "Import", importDone: "Settings imported.", importSkipped: "Sets Enye does not include: ", importMissing: "The Quick Accent settings were not found.",

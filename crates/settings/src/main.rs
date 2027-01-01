@@ -9,6 +9,8 @@ use serde::Serialize;
 
 const AGENT_EXE: &str = "enye.exe";
 const MAX_IMPORT_BYTES: u64 = 1024 * 1024;
+/// The only address the window can open; it is never taken from the interface.
+const GUIDE_URL: &str = "https://github.com/ZahiriNatZuke/enye/wiki";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -156,6 +158,16 @@ fn start_agent() -> bool {
     agent_path().is_some_and(|path| std::process::Command::new(path).spawn().is_ok())
 }
 
+/// Opens the guide in the default browser, through the system's own `explorer.exe`.
+#[tauri::command]
+fn open_guide() -> bool {
+    let Some(root) = std::env::var_os("SystemRoot") else { return false };
+    std::process::Command::new(PathBuf::from(root).join("explorer.exe"))
+        .arg(GUIDE_URL)
+        .spawn()
+        .is_ok()
+}
+
 #[tauri::command]
 fn agent_running() -> bool {
     sys::agent_running()
@@ -181,6 +193,7 @@ fn main() {
             import_powertoys,
             start_agent,
             agent_running,
+            open_guide,
             set_window_theme
         ])
         .run(tauri::generate_context!())
