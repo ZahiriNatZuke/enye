@@ -39,12 +39,16 @@ pwsh scripts\install.ps1 -Uninstall
 
 ## Probar el programa de verdad
 
-La máquina de estados se prueba con un teclado simulado (`cargo test`). Otras dos herramientas ejercitan el programa
-real:
+La máquina de estados se prueba con un teclado simulado (`cargo test`). Otras tres herramientas ejercitan los
+programas reales:
 
 - `enye.exe --selftest space` (o `arrows`) abre un cuadro de texto pequeño, teclea en él a través del gancho real y
   comprueba el resultado. Toma el foco del teclado unos segundos y se niega a correr si hay otro Enye activo.
 - `enye.exe --probe` hace el gesto desde un segundo proceso contra el Enye que ya está en ejecución.
+- `node scripts/ui-check.mjs target\release\enye-settings.exe <carpeta>` abre la ventana de configuración sobre una
+  carpeta de configuración desechable, recorre todas las páginas por el puerto de depuración de WebView2 y deja
+  capturas en `<carpeta>` (claro, oscuro, tema de contraste y ventana estrecha). `scripts/shots.mjs` rehace las
+  capturas del README.
 
 ## Publicar una versión
 

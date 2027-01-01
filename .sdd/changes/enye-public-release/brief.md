@@ -34,3 +34,8 @@ stopped and what remains. -->
 - L1 2027-01-01 Original request, verbatim:
 
   > Publicar el proyecto en GitHub como público, con su README español-inglés, su wiki español-inglés, su descripción y toda la configuración de GitHub Actions para que se lance el release con firma, como hicimos con Spacewise. Luego instalarlo en local y desactivar Quick Accent de PowerToys. Después, una doble revisada funcional, visual, de rendimiento y de seguridad; si aparece algo, corregirlo y sacar un parche nuevo.
+- L2 2027-01-01 Published `v0.1.0`, switched the PC to it, ran the double review and released the patch `v0.1.1`
+  (pull request 1). Stopped at `verifying`: T4 is open because the wiki repository does not exist until the owner
+  saves a first page in the web interface. Remaining: push `docs/wiki/*.md` (not `README.md`) to `enye.wiki.git`,
+  clone it to confirm, mark T4 and REQ-002, approve `quality`, set the review verdict to conforms-with-notes, approve
+  `conformance` and `memory`, close.

@@ -50,19 +50,19 @@ Follow the Spacewise layout, simplified to what Enye has. Revised after plan rev
 
 ## Ordered tasks
 
-- [ ] T1 — Repository files: licence, READMEs, security policy, changelog, signing page, screenshots, rules script, `deny.toml`, sanitised `.sdd/` (REQ-001, REQ-006)
+- [x] T1 — Repository files: licence, READMEs, security policy, changelog, signing page, screenshots, rules script, `deny.toml`, sanitised `.sdd/` (REQ-001, REQ-006)
   - Files or modules: repository root, `docs/`, `scripts/check-repo.mjs`, `scripts/install.ps1` (`-Source`)
   - Verification: rules script, Gitleaks and `cargo deny` pass locally
   - Depends on: none
-- [ ] T8 — Portable mode: marker file, `data` folder, note in the settings window, marker in the release zip (REQ-009)
+- [x] T8 — Portable mode: marker file, `data` folder, note in the settings window, marker in the release zip (REQ-009)
   - Files or modules: `crates/core/src/config.rs`, `crates/settings`, `release.yml`, documents
   - Verification: unit test; published zip run from a scratch folder writes `data\config.json` there
   - Depends on: none
-- [ ] T2 — Workflows `ci.yml` and `release.yml` (REQ-003, REQ-004)
+- [x] T2 — Workflows `ci.yml` and `release.yml` (REQ-003, REQ-004)
   - Files or modules: `.github/workflows/`
   - Verification: rules script accepts them; `--tag v9.9.9` fails locally. Their first green runs are checked in T3 (CI) and T5 (release)
   - Depends on: T1
-- [ ] T3 — Commits, public repository, description, topics, rulesets, `release` environment (REQ-001, REQ-003, REQ-006)
+- [x] T3 — Commits, public repository, description, topics, rulesets, `release` environment (REQ-001, REQ-003, REQ-006)
   - Files or modules: Git history, GitHub settings
   - Verification: `gh repo view`, CI of `main` green, Gitleaks on the history
   - Depends on: T2
@@ -70,15 +70,15 @@ Follow the Spacewise layout, simplified to what Enye has. Revised after plan rev
   - Files or modules: `docs/wiki/`, wiki repository
   - Verification: clone of the wiki lists the pages
   - Depends on: T3
-- [ ] T5 — Release `v0.1.0` and its verification (REQ-004, REQ-005)
+- [x] T5 — Release `v0.1.0` and its verification (REQ-004, REQ-005)
   - Files or modules: tag, release
   - Verification: anonymous download, `SHA256SUMS`, attestation accepted, altered copy rejected
   - Depends on: T3
-- [ ] T6 — Local switch to the published build, start with Windows, Quick Accent off (REQ-007)
+- [x] T6 — Local switch to the published build, start with Windows, Quick Accent off (REQ-007)
   - Files or modules: `%LOCALAPPDATA%\Programs\Enye`, HKCU Run key, PowerToys `settings.json`
   - Verification: hashes, Run key, setting, probe
   - Depends on: T5
-- [ ] T7 — Double review, fixes and patch release (REQ-008)
+- [x] T7 — Double review, fixes and patch release (REQ-008)
   - Files or modules: as the findings require
   - Verification: findings table; patch verified as T5; installed again
   - Depends on: T6

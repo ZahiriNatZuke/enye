@@ -4,9 +4,9 @@
   "title": "Enye: public repository, CI and signed releases",
   "mode": "standard",
   "traceability": "strict",
-  "status": "implementing",
+  "status": "verifying",
   "createdAt": "2027-01-01T21:57:07.663Z",
-  "updatedAt": "2027-01-01T22:05:40.755Z",
+  "updatedAt": "2027-01-01T23:42:18.827Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -105,6 +105,13 @@
       "at": "2027-01-01T22:05:40.755Z",
       "evidence": "REQ-009 (portable mode) added at the user's request during implementation; additive, verifiable by test",
       "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2027-01-01T23:42:18.827Z",
+      "reason": "Implementation complete: v0.1.0 and v0.1.1 published; only the wiki push waits for the owner"
     }
   ]
 }
