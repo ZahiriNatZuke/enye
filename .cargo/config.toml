@@ -1,0 +1,11 @@
+# Hardened MSVC build for every binary: static C runtime (the portable zip needs nothing installed),
+# control-flow guard, ASLR with high entropy, and dependent DLLs loaded only from the system folder.
+[target.x86_64-pc-windows-msvc]
+rustflags = [
+  "-C", "target-feature=+crt-static",
+  "-C", "control-flow-guard",
+  "-C", "link-arg=/guard:cf",
+  "-C", "link-arg=/DYNAMICBASE",
+  "-C", "link-arg=/HIGHENTROPYVA",
+  "-C", "link-arg=/DEPENDENTLOADFLAG:0x800",
+]

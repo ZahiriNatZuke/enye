@@ -1,0 +1,23 @@
+# Builds
+/target
+/dist
+/crates/settings/gen
+
+# Keys and environment files never belong here
+.env
+.env.*
+*.pfx
+*.p12
+*.key
+*.pem
+
+# Editor and system
+.vscode/
+.idea/
+*.log
+Thumbs.db
+Desktop.ini
+
+# Local agent configuration (machine paths)
+.claude/
+.codex/
