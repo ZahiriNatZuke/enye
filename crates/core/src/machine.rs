@@ -8,6 +8,8 @@ use crate::keys::{is_shift, VK_CAPITAL, VK_ESCAPE, VK_LEFT, VK_RIGHT, VK_SPACE};
 pub const WATCH_MS: u32 = 200;
 /// A key whose key-up never arrived stops being tracked after this long without events.
 const STALE_MS: u64 = 1100;
+/// More repeats than this are not counted: nobody holds a letter that long to ask for an accent.
+const MAX_REPEATS: u16 = 40;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Key {
@@ -98,6 +100,10 @@ enum State {
     Armed {
         letter: u32,
         upper: bool,
+        /// Shift was down when the letter was typed: that Shift is for the capital, not for "backwards".
+        shift: bool,
+        /// Copies of the letter on screen: the first one and the repeats of the held key.
+        typed: u16,
     },
     /// The trigger was swallowed; the bar appears when the timer fires.
     Pending {
@@ -105,12 +111,16 @@ enum State {
         trigger: Key,
         upper: bool,
         shift_at_start: bool,
+        typed: u16,
+        /// Navigation keys pressed before the bar appeared, applied when it opens.
+        moves: Vec<(u32, bool)>,
     },
     Open {
         letter: u32,
         chars: Vec<String>,
         selected: Option<usize>,
         shift_at_start: bool,
+        typed: u16,
     },
 }
 
@@ -120,25 +130,28 @@ enum State {
 /// address bar of a browser, the Run box, a spreadsheet cell, a search box) leaves its suggestion
 /// selected after the letter, and there a backspace removes the suggestion and keeps the letter:
 /// the result was "nñ". Enye cannot see that selection, so it does what is right in both cases:
-/// it types the letter once more, which replaces the suggestion if there is one, erases both
-/// copies and types the character. The second copy is the same letter because the field has just
-/// accepted it; in a field that is already full it is refused, and one character more is erased.
-fn replacement(letter: u32, picked: &str) -> Vec<Out> {
-    let filler = match letter {
-        0x41..=0x5A => Some(char::from(letter as u8 + 32)),
-        0x30..=0x39 => Some(char::from(letter as u8)),
-        // Punctuation depends on the keyboard layout: the plain backspace stays.
-        _ => None,
-    };
-    match filler {
-        Some(c) => vec![
-            Out::Text(c.to_string()),
-            Out::Backspace,
-            Out::Backspace,
-            Out::Text(picked.to_string()),
-        ],
-        None => vec![Out::Backspace, Out::Text(picked.to_string())],
+/// it types a filler, which replaces the suggestion if there is one, erases the filler and the
+/// letter, and types the character.
+///
+/// The filler is the picked character itself: no suggestion starts with "nñ", while the letter
+/// once more could bring one ("le" + "e" with "leer" in the history). Two limits remain: a field
+/// already at its length limit refuses the filler, and a program that ignores typed Unicode never
+/// sees it; in both one character more is erased.
+///
+/// `typed` is how many copies of the letter are on screen: holding the key before the trigger
+/// repeats it, and all of them go.
+fn replacement(typed: u16, picked: &str) -> Vec<Out> {
+    let mut outs = Vec::with_capacity(usize::from(typed) + 3);
+    // One backspace must erase the filler: a character outside the basic plane is two units for
+    // some programs, so there the plain backspace stays.
+    let filler = picked.chars().next().filter(|c| c.len_utf16() == 1 && !c.is_control());
+    if let Some(c) = filler {
+        outs.push(Out::Text(c.to_string()));
+        outs.push(Out::Backspace);
     }
+    outs.extend(std::iter::repeat_n(Out::Backspace, usize::from(typed.max(1))));
+    outs.push(Out::Text(picked.to_string()));
+    outs
 }
 
 pub struct Machine {
@@ -242,6 +255,8 @@ impl Machine {
             State::Armed {
                 letter: ev.key.vk,
                 upper: ev.mods.shift != ev.mods.caps,
+                shift: ev.mods.shift,
+                typed: 1,
             }
         } else {
             State::Idle
@@ -326,10 +341,23 @@ impl Machine {
                 Step { swallow: false, actions }
             }
 
-            State::Armed { letter, upper } => {
+            State::Armed {
+                letter,
+                upper,
+                shift,
+                typed,
+            } => {
                 if vk == letter {
                     if ev.down {
-                        self.state = State::Armed { letter, upper };
+                        // A repeat of the held key. Outside "just hold the letter" it reaches the
+                        // program, so there is one more copy of the letter to replace.
+                        let typed = if self.hold_mode() { typed } else { typed.saturating_add(1).min(MAX_REPEATS) };
+                        self.state = State::Armed {
+                            letter,
+                            upper,
+                            shift,
+                            typed,
+                        };
                         return Step {
                             swallow: self.hold_mode(),
                             actions,
@@ -341,7 +369,12 @@ impl Machine {
                     return Step { swallow: false, actions };
                 }
                 if !ev.down {
-                    self.state = State::Armed { letter, upper };
+                    self.state = State::Armed {
+                        letter,
+                        upper,
+                        shift,
+                        typed,
+                    };
                     return Step::pass();
                 }
                 if self.is_trigger(vk) && !ev.mods.blocking {
@@ -349,7 +382,11 @@ impl Machine {
                         letter,
                         trigger: ev.key,
                         upper,
-                        shift_at_start: ev.mods.shift,
+                        // Only the Shift that typed the capital is "for the capital"; one pressed
+                        // after the letter means backwards from the first step.
+                        shift_at_start: shift && ev.mods.shift,
+                        typed,
+                        moves: Vec::new(),
                     };
                     self.swallowed.push((vk, ev.time));
                     actions.push(Action::Timer(Some(self.settings.input_delay_ms)));
@@ -364,6 +401,8 @@ impl Machine {
                 trigger,
                 upper,
                 shift_at_start,
+                typed,
+                mut moves,
             } => {
                 if vk == letter {
                     if ev.down {
@@ -372,13 +411,17 @@ impl Machine {
                             trigger,
                             upper,
                             shift_at_start,
+                            typed,
+                            moves,
                         };
                         return Step::swallow();
                     }
                     // Released too soon: the user was just typing. Give the trigger back.
                     self.unswallow(trigger.vk);
                     actions.push(Action::Timer(None));
-                    actions.push(Action::Inject(vec![Out::Tap(trigger)]));
+                    let mut outs = vec![Out::Tap(trigger)];
+                    outs.extend(moves.iter().map(|(vk, _)| Out::Tap(Key { vk: *vk, scan: 0, extended: *vk != VK_SPACE })));
+                    actions.push(Action::Inject(outs));
                     return Step { swallow: false, actions };
                 }
                 if !ev.down {
@@ -387,8 +430,33 @@ impl Machine {
                         trigger,
                         upper,
                         shift_at_start,
+                        typed,
+                        moves,
                     };
                     return Step::pass();
+                }
+                if vk == VK_ESCAPE {
+                    // Changed their mind before the bar appeared: nothing is typed, as with the bar open.
+                    self.swallowed.push((vk, ev.time));
+                    self.quiet = Some((letter, ev.time));
+                    actions.push(Action::Timer(None));
+                    return Step { swallow: true, actions };
+                }
+                if self.is_nav(vk) && !ev.mods.blocking {
+                    // A second tap of the trigger, or an arrow, before the bar is up: the user is
+                    // already choosing. Keep the step and open the bar now.
+                    moves.push((vk, ev.mods.shift && !shift_at_start));
+                    self.swallowed.push((vk, ev.time));
+                    actions.push(Action::Timer(Some(1)));
+                    self.state = State::Pending {
+                        letter,
+                        trigger,
+                        upper,
+                        shift_at_start,
+                        typed,
+                        moves,
+                    };
+                    return Step { swallow: true, actions };
                 }
                 // Another key before the bar appeared: fast typing. Keep the order.
                 self.unswallow(trigger.vk);
@@ -403,6 +471,7 @@ impl Machine {
                 chars,
                 selected,
                 shift_at_start,
+                typed,
             } => {
                 let picked = selected.and_then(|i| chars.get(i).cloned());
                 if vk == letter {
@@ -412,13 +481,14 @@ impl Machine {
                             chars,
                             selected,
                             shift_at_start,
+                            typed,
                         };
                         return Step::swallow();
                     }
                     actions.push(Action::Hide);
                     actions.push(Action::Timer(None));
                     if let Some(c) = picked {
-                        actions.push(Action::Inject(replacement(letter, &c)));
+                        actions.push(Action::Inject(replacement(typed, &c)));
                         actions.push(Action::Used(c));
                     }
                     return Step { swallow: false, actions };
@@ -429,6 +499,7 @@ impl Machine {
                         chars,
                         selected,
                         shift_at_start,
+                        typed,
                     };
                     return Step::pass();
                 }
@@ -449,6 +520,7 @@ impl Machine {
                         chars,
                         selected: Some(next),
                         shift_at_start,
+                        typed,
                     };
                     return Step { swallow: true, actions };
                 }
@@ -458,7 +530,7 @@ impl Machine {
                 actions.push(Action::Timer(None));
                 let swallow = picked.is_some();
                 if let Some(c) = picked {
-                    let mut outs = replacement(letter, &c);
+                    let mut outs = replacement(typed, &c);
                     outs.push(Out::KeyDown(ev.key));
                     actions.push(Action::Inject(outs));
                     actions.push(Action::Used(c));
@@ -474,9 +546,19 @@ impl Machine {
         match std::mem::replace(&mut self.state, State::Idle) {
             State::Idle => vec![Action::Timer(None)],
 
-            State::Armed { letter, upper } => {
+            State::Armed {
+                letter,
+                upper,
+                shift,
+                typed,
+            } => {
                 if !self.hold_mode() {
-                    self.state = State::Armed { letter, upper };
+                    self.state = State::Armed {
+                        letter,
+                        upper,
+                        shift,
+                        typed,
+                    };
                     return vec![Action::Timer(None)];
                 }
                 let chars = src.chars(letter, upper);
@@ -491,7 +573,8 @@ impl Machine {
                     letter,
                     chars,
                     selected: None,
-                    shift_at_start: mods.shift,
+                    shift_at_start: shift && mods.shift,
+                    typed,
                 };
                 vec![show, Action::Timer(Some(WATCH_MS))]
             }
@@ -501,6 +584,8 @@ impl Machine {
                 trigger,
                 upper,
                 shift_at_start,
+                typed,
+                moves,
             } => {
                 let chars = src.chars(letter, upper);
                 if !is_down(letter) || chars.is_empty() {
@@ -508,7 +593,11 @@ impl Machine {
                     return vec![Action::Timer(None), Action::Inject(vec![Out::Tap(trigger)])];
                 }
                 let backward = mods.shift && !shift_at_start;
-                let selected = Some(self.initial_selection(trigger.vk, backward, chars.len()));
+                let mut selected = self.initial_selection(trigger.vk, backward, chars.len());
+                for (vk, back) in moves {
+                    selected = Self::moved(Some(selected), vk, back, chars.len());
+                }
+                let selected = Some(selected);
                 let show = Action::Show {
                     chars: chars.clone(),
                     selected,
@@ -518,6 +607,7 @@ impl Machine {
                     chars,
                     selected,
                     shift_at_start,
+                    typed,
                 };
                 vec![show, Action::Timer(Some(WATCH_MS))]
             }
@@ -527,6 +617,7 @@ impl Machine {
                 chars,
                 selected,
                 shift_at_start,
+                typed,
             } => {
                 if is_down(letter) {
                     self.state = State::Open {
@@ -534,6 +625,7 @@ impl Machine {
                         chars,
                         selected,
                         shift_at_start,
+                        typed,
                     };
                     return Vec::new();
                 }
@@ -541,6 +633,14 @@ impl Machine {
                 // longer held, so there are no repeats to silence: the next press is a new one.
                 vec![Action::Hide, Action::Timer(None)]
             }
+        }
+    }
+
+    /// The key that owns the gesture, from the moment it is typed until the gesture ends.
+    pub fn held_letter(&self) -> Option<u32> {
+        match self.state {
+            State::Idle => None,
+            State::Armed { letter, .. } | State::Pending { letter, .. } | State::Open { letter, .. } => Some(letter),
         }
     }
 }
@@ -851,15 +951,85 @@ mod tests {
     }
 
     #[test]
-    fn letters_repeated_before_the_trigger_lose_only_the_last_one() {
+    fn letters_repeated_before_the_trigger_are_all_replaced() {
+        // Holding the letter a little too long before the trigger repeats it; the user asked for one "ñ".
         let mut s = Sim::new(Trigger::Space);
+        s.press(X);
+        s.release(X);
         s.press(N);
         s.press(N);
         s.press(N);
         s.press(VK_SPACE);
         s.fire();
         s.release(N);
-        assert_eq!(s.text, "nnñ");
+        assert_eq!(s.text, "xñ");
+    }
+
+    #[test]
+    fn a_second_tap_of_the_trigger_before_the_bar_goes_to_the_second_choice() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(A);
+        assert!(s.press(VK_SPACE));
+        assert!(s.release(VK_SPACE));
+        assert!(s.press(VK_SPACE), "the second tap is part of the gesture, not typing");
+        assert_eq!(s.timer, Some(1), "the bar opens at once");
+        s.fire();
+        let second = s.selected().map(str::to_string);
+        s.release(VK_SPACE);
+        s.release(A);
+        assert_eq!(s.text, "à");
+        assert_eq!(second.as_deref(), Some("à"));
+
+        // The same with arrows: nothing moves in the text.
+        let mut s = Sim::new(Trigger::Arrows);
+        s.press(A);
+        s.press(VK_RIGHT);
+        s.release(VK_RIGHT);
+        s.press(VK_RIGHT);
+        s.fire();
+        s.release(VK_RIGHT);
+        s.release(A);
+        assert_eq!(s.text, "à");
+    }
+
+    #[test]
+    fn escape_during_the_wait_cancels_and_types_nothing_else() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(N);
+        s.press(VK_SPACE);
+        assert!(s.press(VK_ESCAPE), "Esc does not reach the program");
+        assert!(s.release(VK_ESCAPE));
+        assert!(s.timer.is_none() && s.bar.is_none());
+        s.release(VK_SPACE);
+        s.release(N);
+        assert_eq!(s.text, "n");
+    }
+
+    #[test]
+    fn shift_pressed_after_the_letter_means_backwards_from_the_first_step() {
+        let mut s = Sim::new(Trigger::Space);
+        s.press(A);
+        s.press(VK_LSHIFT);
+        s.press(VK_SPACE);
+        s.fire();
+        let (chars, selected) = s.bar.clone().expect("bar");
+        assert_eq!(selected, Some(chars.len() - 1), "the last one");
+        assert!(chars[0].chars().all(char::is_lowercase), "and it does not change the case");
+    }
+
+    #[test]
+    fn a_character_outside_the_basic_plane_keeps_the_plain_backspace() {
+        assert_eq!(replacement(1, "😀"), [Out::Backspace, Out::Text("😀".to_string())]);
+        assert_eq!(
+            replacement(2, "ñ"),
+            [
+                Out::Text("ñ".to_string()),
+                Out::Backspace,
+                Out::Backspace,
+                Out::Backspace,
+                Out::Text("ñ".to_string())
+            ]
+        );
     }
 
     #[test]
