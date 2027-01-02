@@ -198,6 +198,10 @@ try {
   check('"start from the left" is off limits while only Space opens the bar', fromLeft.startsWith('true Solo cuenta'), fromLeft);
   await ev(`document.querySelector('.screen .br').click()`); await saved();
   check('position picker saves and says it', config().position === 'bottom-right' && (await ev(`document.querySelector('.screen').previousElementSibling.textContent`)) === 'Abajo a la derecha', config().position);
+  const sizeShown = await ev(`document.querySelector('[data-fid="sel-bar-size"]').textContent.trim()`);
+  await ev(`change({ barSize: 'small' })`); await saved();
+  const sizeNow = await ev(`document.querySelector('[data-fid="sel-bar-size"]').textContent.trim()`);
+  check('the bar has three sizes; the middle one is the default and a change is saved', sizeShown === 'Mediana' && config().barSize === 'small' && sizeNow === 'Pequeña', `${sizeShown} -> ${sizeNow}, saved ${config().barSize}`);
   await click('tg-atCaret'); await saved();
   const fallback = await ev(`document.querySelector('.screen').closest('.card').querySelector('.card-desc').textContent`);
   check('the bar can follow the text cursor, and the fixed position becomes the fallback', config().atCaret === true && fallback.startsWith('Dónde aparece cuando el programa no dice'), fallback);

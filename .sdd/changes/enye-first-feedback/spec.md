@@ -69,6 +69,11 @@ sends it to the tray, and the two options people asked for without knowing they 
   looking for silent failures, and every finding is fixed or answered with its reason.
   - Request: "tú investigas tanto esos casos de error como otros errores silenciosos que no se han identificado aún, con alguna revisión [adversarial con agentes ciegos] de todo el tema funcional de la aplicación, y todo lo que encuentres por el camino […] se corrige o se hace antes de la versión nueva"
   - Verify: review three blind reports and the table of findings with the outcome of each
+- **REQ-017** — The bar has three sizes, chosen in **Settings → Bar**: small, medium and large. Medium is the size
+  the bar always had and stays the default, so nothing changes for who does not touch the option; small is about a
+  fifth smaller and large about a third larger, on top of the scale of the monitor.
+  - Request: "deberíamos tener una opción para el tamaño de ese menú, como tener 3 niveles, que sea pequeño, mediano y grande […] como está ahora lo veo grande. No sé si el tamaño de ahora debería ser el intermedio o el más grande, eso te lo dejo a ti […] que esté por debajo, que sea un poquito más chiquito"
+  - Verify: test unit test of the option and its default; cmd `enye.exe --selftest` (the bar measured in the three sizes); cmd `node scripts/ui-check.mjs`
 - **REQ-013** — Version 0.2.0 is published with its attestation and checksums, verified like the earlier ones and
   installed on the owner's PC.
   - Request: "si arranca con todos eso cambios para sacarlos en la version 0.2.0"

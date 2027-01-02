@@ -95,6 +95,10 @@
   - Files or modules: `crates/agent/src/app.rs`, `crates/core/src/sys.rs`, `crates/settings/ui/`, `scripts/window-check.ps1`, `.github/workflows/ci.yml`
   - Verification: unit tests, self-test, `ui-check`, `window-check`, CI on both images
   - Depends on: T10
+- [x] T13 — Bar size: small, medium, large (REQ-017)
+  - Files or modules: `crates/core/src/config.rs` (`BarSize`), `crates/agent/src/bar.rs`, `crates/agent/src/app.rs`, `crates/settings/ui/`, `crates/agent/src/selftest.rs`, `scripts/ui-check.mjs`, `docs/wiki/`
+  - Verification: unit test, self-test in the three modes, `ui-check`, design review of the new card
+  - Depends on: none
 - [ ] T12 — Publish the fixes of T11 (REQ-013)
   - Files or modules: version files, `CHANGELOG.md`
   - Verification: as for 0.2.0

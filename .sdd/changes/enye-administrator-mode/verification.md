@@ -12,24 +12,24 @@
 | Requirement | Check performed | Result | Evidence |
 | --- | --- | --- | --- |
 | REQ-001 | Unit tests of `rights::boundary`, one per row of the rule; the self-test prints the facts Windows gives | pass | 13 `rights` tests; local: `boundary false, elevated Some(false), integrity 2000`; both CI images: `boundary false, elevated Some(true), split token Some(false), integrity 3000, desktop program elevated` |
-| REQ-002 | `enye.exe --check-folder` from the build folder and from Program Files; unit tests of the path and permission decisions | pass | build folder: exit 1 (local and CI); installed by `install.ps1 -AllUsers` in CI: exit 0 on both images. The refusal message with a real boundary: TBD (manual check) |
-| REQ-003 | Unit test `as_administrator_nothing_is_written_renamed_or_created`; `--selftest restricted` | pass | "nothing is written, renamed or removed in the settings folder: usage.json false, config.json.bad false, folder [config.json]" locally and on both images |
-| REQ-004 | Unit tests of `token::read_as` (UNC, device and oversize refused); `--selftest restricted` reads and reloads through it | pass | "the settings arrive through the restricted read", "saved settings are read again, restricted as before". A file only administrators can read, with a real boundary: TBD (manual check) |
-| REQ-005 | Unit tests of `keys::Physical`; `--selftest restricted` | pass | "a gesture injected by a program opens no bar and changes nothing: bar false, text \"n \", triggers 0"; "an injected release of the held letter does not close the bar"; "with a Ctrl that a program sent and left down, no gesture starts and nothing is sent". A person typing with a real boundary: TBD (manual check) |
+| REQ-002 | `enye.exe --check-folder` from the build folder and from Program Files; unit tests of the path and permission decisions; manual check of 2027-01-02 07:31 on the owner's PC (`scripts/elevated-check.ps1`, seven elevation prompts accepted by the owner) | pass | build folder: exit 1 (local and CI); installed by `install.ps1 -AllUsers`: exit 0 on both CI images and on the owner's PC. Opened as administrator from the build folder: "it ends with exit code 1 and nothing stays running" |
+| REQ-003 | Unit test `as_administrator_nothing_is_written_renamed_or_created`; `--selftest restricted`; manual check of 2027-01-02 07:31 on the owner's PC (`scripts/elevated-check.ps1`, seven elevation prompts accepted by the owner) | pass | "nothing is written, renamed or removed in the settings folder" locally and on both images; elevated for real: "no file of the settings folder appeared or changed after picking characters", "a damaged settings file is left as it is, not renamed" |
+| REQ-004 | Unit tests of `token::read_as` (UNC, device and oversize refused); `--selftest restricted` reads and reloads through it; manual check of 2027-01-02 07:31 on the owner's PC (`scripts/elevated-check.ps1`, seven elevation prompts accepted by the owner) | pass | "a file only administrators can read is not read: the settings in memory stay: unreadable without rights True; tray icon yes", then "readable again, a reload asked by a normal program is applied: tray icon no" |
+| REQ-005 | Unit tests of `keys::Physical`; `--selftest restricted` with the whole battery in the four activations (52 checks); manual check of 2027-01-02 07:31 on the owner's PC (`scripts/elevated-check.ps1`, seven elevation prompts accepted by the owner) | pass | elevated for real: "a gesture injected by a program without rights opens no bar and types only what it sent: PROBE text=\"n \" bar=false"; typed by the owner, the box received accented characters in every activation (`space`: ñ; `arrows`: ñṅñññ; `hold`: ñ; `both`: ñṅñ) and never the planted text; in the Task Manager (elevated window) the owner answered yes for `space` and for `hold`. The script of that run reported four FAIL because it demanded exactly one ṅ from a person who repeated the gesture; its rule was corrected afterwards and gives pass on the same texts |
 | REQ-006 | Unit tests of `Config::for_restricted` | pass | single non-ASCII letters kept; texts, ASCII, forms whose upper case is longer and full-width forms dropped |
 | REQ-007 | Self-test cases in `space` and `arrows`; the gesture in real programs | pass | "another window comes to the front while a key waits to be sent again / while the bar is open: nothing is sent to it: other window \"\", test box \"n\", groups held back 1"; Notepad, a web page, Start search, Run box, Explorer address and search, Windows Terminal: the character arrives |
 | REQ-008 | `--selftest restricted` with "bar at the text cursor" on | pass | "caret thread false, accessibility library loaded false" |
-| REQ-009 | Unit tests of the structure layouts | pass | Started with a real desktop token: TBD (manual check) |
-| REQ-010 | Manual check | TBD | TBD |
-| REQ-011 | Manual check | TBD | TBD |
-| REQ-012 | CI runs `--selftest restricted` on both images | pass | `RESULT ok` on `windows-2022` and `windows-latest`. Refusal with a real boundary: TBD (manual check) |
-| REQ-013 | Round trip test of the state; `enye.exe --state` | pass | local: `as administrator no`. With a real boundary: TBD (manual check) |
+| REQ-009 | Unit tests of the structure layouts; manual check of 2027-01-02 07:31 on the owner's PC (`scripts/elevated-check.ps1`, seven elevation prompts accepted by the owner) | pass | "the settings window it opens has no administrator rights: normal" |
+| REQ-010 | manual check of 2027-01-02 07:31 on the owner's PC (`scripts/elevated-check.ps1`, seven elevation prompts accepted by the owner) | pass | "pausing and resuming reach the copy that runs as administrator: paused, then running"; "readable again, a reload asked by a normal program is applied"; "closing reaches the copy that runs as administrator" |
+| REQ-011 | manual check of 2027-01-02 07:31 on the owner's PC (`scripts/elevated-check.ps1`, seven elevation prompts accepted by the owner) | pass | "the window that stays has no administrator rights: normal" |
+| REQ-012 | CI runs `--selftest restricted` on both images; manual check of 2027-01-02 07:31 on the owner's PC (`scripts/elevated-check.ps1`, seven elevation prompts accepted by the owner) | pass | `RESULT ok` on `windows-2022` and `windows-latest`; elevated for real: "the self-test does not run as administrator: exit code 2" |
+| REQ-013 | Round trip test of the state; `enye.exe --state`; manual check of 2027-01-02 07:31 on the owner's PC (`scripts/elevated-check.ps1`, seven elevation prompts accepted by the owner) | pass | local: `as administrator no`; elevated for real: "it runs and says it runs as administrator: running / as administrator yes / listening yes", "its process really has administrator rights: elevated" |
 | REQ-014 | `scripts/install-check.ps1` in CI, 12 all-users cases | pass | both images: refused outside Program Files, wrong SHA-256 installs nothing and leaves an installed copy untouched and running, two programs only, owner `S-1-5-32-544`, `--check-folder` exit 0, common Start menu entry, not started, update keeps nothing, failure halfway leaves the previous program, uninstall |
 | REQ-015 | Review of the guide pages, READMEs, `SECURITY.md`, changelog; `check-repo` | pass | `repository rules ok (136 files, version 0.3.0)` |
-| REQ-016 | Adversarial review of the finished code, clean context | pass | `review.md`: six findings and nine hardening points, all fixed. The manual check after the fixes: TBD |
+| REQ-016 | Adversarial review of the finished code, clean context, two passes | pass | `review.md`: six findings and nine hardening points in the first pass, three findings and nine hardening points in the second, all fixed. The manual check was run after every fix to the program (07:31) |
 | REQ-017 | Release 0.3.0 | TBD | TBD |
 | REQ-018 | `ui-check`; CI; unit tests | pass | `ui-check` 68 PASS; the release gate and cargo-deny pin run in CI |
-| REQ-019 | Manual check | TBD | TBD |
+| REQ-019 | manual check of 2027-01-02 07:31 on the owner's PC (`scripts/elevated-check.ps1`, seven elevation prompts accepted by the owner) | pass | "a copy without administrator rights runs and says so: as administrator no", then "after answering Yes, the copy that runs is the one with administrator rights: as administrator yes" |
 
 ## Commands
 
@@ -58,8 +58,12 @@ Without a declaration, list what was run. Never invent a command. -->
 ## Deviations and residual risk
 
 - The agent at rest is unchanged from 0.2.0: 1 thread, 1.63 MB private, 0 ms of processor in 30 s.
-- Nothing of the mode has run yet in a process that really has more rights than the desktop: that is the manual
-  check, which needs a person at the elevation prompts and at the keyboard. Its rows above say TBD until it is run.
+- The manual check ran twice on the owner's PC, with the owner at the prompts and at the keyboard. The first run
+  (07:14) exercised one activation only and its text box got free typing; the owner pointed out that every way of
+  opening the bar had to be covered. The self-test and the manual check were widened and the second run (07:31)
+  went through the four activations. Every check about rights, files, messages and windows passed in both runs.
+- Not exercised by a person in an elevated window: `arrows` and `both` (the Task Manager question was asked for
+  `space` and `hold`). The logic is the same for the four and is covered by the restricted self-test.
 - Read only, not executed: the object-link trick behind finding F1, the module precedence behind F3 and whether an
   injected Ctrl survives a change of window (F6). The fixes hold either way.
 - The manual check does not exercise a junction plus object link on the settings folder: that path is covered by the

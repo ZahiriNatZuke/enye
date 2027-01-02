@@ -654,6 +654,8 @@ const pages = {
               class: cls, "data-fid": "pos-" + id, title: names[id], "aria-label": names[id], "aria-pressed": String(state.config.position === id), onclick: () => change({ position: id }),
             }))),
         ]),
+        card(t("barSize"), t("barSizeDesc"), select(state.config.barSize,
+          [["small", t("sizeSmall")], ["medium", t("sizeMedium")], ["large", t("sizeLarge")]], v => change({ barSize: v }), t("barSize"), "sel-bar-size")),
         toggleCard("sortByUsage", "sortUsage", t("sortUsageDesc")),
         toggleCard("startFromLeft", "fromLeft", arrowsOpen ? t("fromLeftDesc") : t("fromLeftOff"), { disabled: !arrowsOpen }),
         toggleCard("showDescription", "describe", t("describeDesc"))),

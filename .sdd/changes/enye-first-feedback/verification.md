@@ -28,6 +28,7 @@
 | REQ-014 | Unit tests; self-test box that completes paths; `gesture-test.ps1` in Chrome's address bar after visiting a page twice | pass | "ñ" in the address bar with a completion |
 | REQ-015 | `ui-check`: the page names the program and the reason, "Not a game" stops treating it as one; real agent with the Windows Settings app excluded and in front: `--state` says `last not listening in SystemSettings.exe excluded`; diagnostics counters after eight real gestures | pass | counters `triggers 8 bars 8 inserted 8` |
 | REQ-016 | Three clean-context reviewers read the code at `550bffd` without running it; 50 findings recorded in `review.md` | pass | 46 fixed, 3 answered with their reason, 1 not verified (keys left "stuck" after locking the session) |
+| REQ-017 | Unit test `the_bar_has_three_sizes_and_the_one_it_always_had_is_the_default`; the self-test opens the bar in each size and measures its window; `ui-check` changes the option and reads what was saved | pass | self-test in `space`, `arrows` and `restricted`: "width and height [(42, 42), (52, 52), (68, 68)]" at 100 % scale, 52 being the size before the change; `ui-check` 69 PASS: "the bar has three sizes; the middle one is the default and a change is saved" |
 
 ## Commands
 

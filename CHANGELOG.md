@@ -34,6 +34,7 @@ security.
   Files from a release zip that is already in a protected folder, checked in memory before anything is written;
   `-LogonTask` adds a scheduled task that opens it as administrator at sign-in, and `-AllUsers -Uninstall` removes
   everything. The script is published with the release and carries the same attestation as the zip.
+- **Bar size**: small, medium or large, in **Settings → Bar**. Medium is the size the bar always had.
 - `enye.exe --check-folder` says whether a copy is where it may run as administrator.
 - `enye.exe --selftest restricted` runs the agent as it runs as administrator. CI runs it on both images.
 

@@ -67,7 +67,7 @@ settings, the environment of the child, the manual check script, the texts).
   - Files or modules: `scripts/install.ps1` (module path limited to the system's), `scripts/install-check.ps1`, `crates/agent/src/main.rs` (`--check-folder`)
   - Verification: installer check in CI
   - Depends on: T2
-- [ ] T11 — Manual check with elevation prompts and a person at the keyboard, rewritten (REQ-002, REQ-003, REQ-004, REQ-005, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-019)
+- [x] T11 — Manual check with elevation prompts and a person at the keyboard, rewritten (REQ-002, REQ-003, REQ-004, REQ-005, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-019)
   - Files or modules: `scripts/elevated-check.ps1`
   - Verification: run on the owner's PC with the owner accepting the prompts and typing the gesture
   - Depends on: T1 to T8, T10
@@ -75,7 +75,7 @@ settings, the environment of the child, the manual check script, the texts).
   - Files or modules: `docs/wiki/`, `SECURITY.md`, `README.md`, `README.es.md`, `CHANGELOG.md`, `docs/portable-readme.txt`
   - Verification: review; `check-repo`
   - Depends on: T1 to T10
-- [ ] T13 — Adversarial security review of the finished code, findings fixed, manual check repeated (REQ-016)
+- [x] T13 — Adversarial security review of the finished code, findings fixed, manual check repeated (REQ-016)
   - Files or modules: `.sdd/changes/enye-administrator-mode/review.md`
   - Verification: the review's report; re-check of each fix; T11 again
   - Depends on: T1 to T12

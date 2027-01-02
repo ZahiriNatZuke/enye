@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use enye_core::config::{Position, Theme};
+use enye_core::config::{BarSize, Position, Theme};
 use enye_core::place::{self, Rect};
 use enye_core::sys::{read_user_dword, wide};
 use enye_core::tables::describe;
@@ -16,6 +16,7 @@ const MAX_WIDTH: i32 = 6000;
 #[derive(Clone, Copy)]
 pub struct Look {
     pub position: Position,
+    pub size: BarSize,
     pub describe: bool,
     pub theme: Theme,
 }
@@ -41,7 +42,9 @@ struct Bar {
     height: i32,
     font: HANDLE,
     small_font: HANDLE,
-    font_dpi: u32,
+    /// The scale the fonts were made for, in thousandths.
+    font_scale: u32,
+    /// Scale of the monitor times the size the user chose: every measure of the bar goes through it.
     scale: f32,
     chars: Vec<String>,
     cells: Vec<(i32, i32)>,
@@ -121,8 +124,9 @@ impl Bar {
         (value * self.scale).round() as i32
     }
 
-    fn ensure_fonts(&mut self, dpi: u32) {
-        if self.font_dpi == dpi {
+    fn ensure_fonts(&mut self) {
+        let wanted = (self.scale * 1000.0).round() as u32;
+        if self.font_scale == wanted {
             return;
         }
         let face = wide("Segoe UI");
@@ -156,7 +160,7 @@ impl Bar {
             self.font = font;
             self.small_font = small;
         }
-        self.font_dpi = dpi;
+        self.font_scale = wanted;
     }
 
     /// Places the cells and returns the size of the bar, never wider than `limit`: with more
@@ -399,7 +403,7 @@ pub fn create() -> bool {
             height: 0,
             font: 0,
             small_font: 0,
-            font_dpi: 0,
+            font_scale: 0,
             scale: 1.0,
             chars: Vec::new(),
             cells: Vec::new(),
@@ -505,13 +509,15 @@ pub fn show(chars: Vec<String>, selected: Option<usize>, look: Look, caret: Opti
         let bar = guard.as_mut()?;
         bar.look = Some(look);
         bar.avoid = avoid;
-        bar.scale = dpi as f32 / 96.0;
+        let monitor_scale = dpi as f32 / 96.0;
+        bar.scale = monitor_scale * look.size.factor();
         bar.chars = chars;
         bar.selected = selected;
         bar.describe = look.describe;
         bar.colors = colors(look.theme);
-        bar.ensure_fonts(dpi);
-        let margin = bar.px(24.0);
+        bar.ensure_fonts();
+        // The distance to the edge of the screen does not change with the size of the bar.
+        let margin = (24.0 * monitor_scale).round() as i32;
         let (width, height) = bar.layout(work.right - work.left - 2 * margin);
         if !bar.ensure_bitmap(width, height) {
             return None;

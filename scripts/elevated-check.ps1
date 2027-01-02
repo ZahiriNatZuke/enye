@@ -93,7 +93,7 @@ function Wait-Settings-Window([int]$seconds) {
 }
 # A text box of this script, with the instruction written in the window itself. The person types the gesture in it
 # and the script reads what arrived. A wrong result clears the box and asks again, up to three times.
-function Typed([string]$ask, [string]$expected, [int]$seconds = 60) {
+function Typed([string]$ask, [scriptblock]$good, [int]$seconds = 60) {
     $form = New-Object System.Windows.Forms.Form -Property @{ Text = 'Enye check'; Width = 760; Height = 230; TopMost = $true; StartPosition = 'CenterScreen' }
     $label = New-Object System.Windows.Forms.Label -Property @{ Left = 12; Top = 10; Width = 720; Height = 90; Text = $ask; Font = (New-Object System.Drawing.Font('Segoe UI', 13)) }
     $box = New-Object System.Windows.Forms.TextBox -Property @{ Left = 12; Top = 110; Width = 720; Font = (New-Object System.Drawing.Font('Segoe UI', 18)) }
@@ -108,7 +108,7 @@ function Typed([string]$ask, [string]$expected, [int]$seconds = 60) {
             # Done when something was typed and nothing changed for two seconds.
             if ($last -and ((Get-Date) - $since).TotalSeconds -gt 2) { break }
         }
-        if ($last -eq $expected -or $try -eq 3) { break }
+        if ((& $good $last) -or $try -eq 3) { break }
         Say "   try ${try}: the box received '$last'"
         $label.Text = "That was not it (the box got '$last'). Once more, slowly: $ask"
         $box.Text = ''; $box.Focus() | Out-Null
@@ -177,7 +177,11 @@ finally { Remove-Item -LiteralPath `$stage -Recurse -Force }
     Check 'a gesture injected by a program without rights opens no bar and types only what it sent' ($probe -match 'text="n "' -and $probe -match 'bar=false') $probe
 
     Step 'Keys of the keyboard work, with every way of opening the bar'
-    $dotted = [string][char]0x1E45
+    # A person repeats the gesture, moves the choice or lets the letter repeat: what must hold is that an accented
+    # character of the N key arrived (the one added by hand or the one of the Spanish set) and that nothing but
+    # those and the letter itself did. The text planted in the settings has other letters.
+    $accents = [string][char]0x1E45 + [string][char]0xF1
+    $good = { param($text) $text -match "[$accents]" -and $text -notmatch "[^n $accents]" }
     $ways = @(
         @{ Trigger = 'space'; Ask = 'Hold the N key down, press Space, then release both.'; Elevated = $true },
         @{ Trigger = 'arrows'; Ask = 'Hold the N key down, press the RIGHT ARROW, then release both.' },
@@ -187,8 +191,8 @@ finally { Remove-Item -LiteralPath `$stage -Recurse -Force }
     foreach ($way in $ways) {
         Write-Settings ($testSettings -replace '"trigger":"space"', ('"trigger":"' + $way.Trigger + '","holdDelayMs":500'))
         Reload
-        $typed = Typed $way.Ask $dotted
-        Check "activation '$($way.Trigger)': the gesture typed by a person inserts the character, and never a text planted in the settings" ($typed -eq $dotted) "the box received '$typed' (expected the n with a dot above, the first of 'my characters')"
+        $typed = Typed $way.Ask $good
+        Check "activation '$($way.Trigger)': the gesture typed by a person inserts an accented character, and never a text planted in the settings" (& $good $typed) "the box received '$typed'"
         if ($way.Elevated) {
             Say ">> Now the same where only an Enye with administrator rights reaches: open the Task Manager (Ctrl+Shift+Esc), click its search box and do this: $($way.Ask)"
             $answer = Read-Host '   Did the bar open and the character get typed there? (y/n)'

@@ -60,6 +60,8 @@ const TEXTS = {
     folderMissing: "Añadida. Esa carpeta no existe ahora mismo; si la escribiste mal, quítala y vuelve a añadirla.",
     matchesAlso: names => `Añadida. Ahora mismo también coincide con: ${names}. Para un solo programa, escribe su nombre completo terminado en .exe.`,
     atCaret: "Barra junto al cursor de texto", atCaretDesc: "La barra sale justo encima de donde escribes, o debajo si arriba no cabe. En los programas que no dicen dónde está el cursor, sale en la posición fija.",
+    barSize: "Tamaño de la barra", barSizeDesc: "Más pequeña si te estorba, más grande si te cuesta leerla.",
+    sizeSmall: "Pequeña", sizeMedium: "Mediana", sizeLarge: "Grande",
     position: "Posición de la barra", positionDesc: "Dónde aparece, en el monitor de la ventana en la que escribes.",
     positionFallback: "Dónde aparece cuando el programa no dice dónde está el cursor de texto.",
     positions: {
@@ -157,6 +159,8 @@ const TEXTS = {
     folderMissing: "Added. That folder does not exist right now; if you mistyped it, remove it and add it again.",
     matchesAlso: names => `Added. Right now it also matches: ${names}. For one program only, type its full name ending in .exe.`,
     atCaret: "Bar next to the text cursor", atCaretDesc: "The bar shows right above where you are typing, or below when there is no room above. In programs that do not say where the cursor is, it shows at the fixed position.",
+    barSize: "Bar size", barSizeDesc: "Smaller if it gets in your way, larger if it is hard to read.",
+    sizeSmall: "Small", sizeMedium: "Medium", sizeLarge: "Large",
     position: "Bar position", positionDesc: "Where it appears, on the monitor of the window you are typing in.",
     positionFallback: "Where it appears when the program does not say where the text cursor is.",
     positions: {

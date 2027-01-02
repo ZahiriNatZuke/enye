@@ -543,6 +543,29 @@ fn other_trigger_cases(t: &mut Test, dir: &std::path::Path) {
     }
 }
 
+/// The bar in its three sizes. The middle one is the size it always had.
+fn size_cases(t: &mut Test, dir: &std::path::Path) {
+    let mut sizes = Vec::new();
+    for size in ["small", "medium", "large"] {
+        reconfigure(
+            t,
+            dir,
+            &format!(r#"{{"trigger":"space","barSize":"{size}","inputDelayMs":150,"sets":["es"],"sortByUsage":false,"gameMode":false}}"#),
+        );
+        sizes.push(bar_place(t, VK_SPACE).map(|bar| (bar.right - bar.left, bar.bottom - bar.top)));
+        t.clear();
+    }
+    let grows = match sizes[..] {
+        [Some(small), Some(medium), Some(large)] => small.0 < medium.0 && medium.0 < large.0 && small.1 < medium.1 && medium.1 < large.1,
+        _ => false,
+    };
+    t.check(
+        "the bar is drawn in three sizes: small, medium, large",
+        grows,
+        format!("width and height {sizes:?}"),
+    );
+}
+
 /// A second window of this test, brought to the front: the "other program" of a change of window.
 fn other_window() -> HWND {
     // SAFETY: a top-level EDIT control of our own, and a focus call on it.
@@ -826,6 +849,7 @@ fn run_restricted() -> i32 {
             battery(&mut t, &dir, trigger, space);
         }
         other_trigger_cases(&mut t, &dir);
+        size_cases(&mut t, &dir);
     }
     // SAFETY: restoring the focus and closing our own windows.
     unsafe {
@@ -965,6 +989,7 @@ pub fn run(mode: Option<&str>) -> i32 {
 
         battery(&mut t, &dir, trigger, space);
         other_trigger_cases(&mut t, &dir);
+        size_cases(&mut t, &dir);
 
         // The settings window saves the file and posts this same message.
         let emptied = r#"{"trigger":"arrows","inputDelayMs":150,"sets":[],"sortByUsage":false,"gameMode":false}"#;

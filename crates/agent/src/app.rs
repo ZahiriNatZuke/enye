@@ -413,6 +413,7 @@ fn run_actions(actions: Vec<Action>) {
                     app.bar_opened_at = now();
                     let look = bar::Look {
                         position: app.cfg.position,
+                        size: app.cfg.bar_size,
                         describe: app.cfg.show_description,
                         theme: app.cfg.theme,
                     };
