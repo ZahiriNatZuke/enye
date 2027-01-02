@@ -31,8 +31,16 @@ Solo la última versión publicada recibe arreglos.
 
 ## Lo que Enye promete
 
-- El programa residente (`enye.exe`) nunca usa la red, nunca se eleva y no guarda ni registra las teclas pulsadas.
-- Solo abre otros procesos para leer la ruta de su ejecutable.
+- El programa residente (`enye.exe`) nunca usa la red, nunca pide elevación y no guarda ni registra las teclas pulsadas.
+- Abierto como administrador por el usuario, no le presta esos permisos a nadie. Un programa del mismo usuario sin
+  esos permisos no puede, a través de Enye: ejecutar código con ellos, hacer que Enye escriba, borre o lea un fichero
+  por él, hacer que Enye teclee un texto elegido por él en una ventana, ni conseguir una ventana de configuración con
+  esos permisos. Para eso solo atiende a las teclas del teclado, lee su configuración con los permisos del
+  escritorio, no escribe nada y solo arranca desde una carpeta de Archivos de programa que nadie más que los
+  administradores puede cambiar. El detalle está en la página «Enye como administrador» de la guía.
+- Lo que Enye teclea va a la ventana en la que se hizo el gesto, o a ninguna.
+- Solo abre otros procesos para leer la ruta de su ejecutable; como administrador, también el proceso que dibuja el
+  escritorio (para tomar prestados sus permisos) y el de otro Enye en marcha (para saber qué permisos tiene).
 - Con un juego reconocido o una aplicación excluida en primer plano, retira su gancho de teclado. En cualquier otro
   programa en pantalla completa exclusiva el gancho sigue y la barra no se abre.
 

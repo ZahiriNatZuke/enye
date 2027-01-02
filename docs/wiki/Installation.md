@@ -7,7 +7,8 @@
 - Windows 10 (version 1809 or later) or Windows 11, 64-bit. Enye is tested on Windows 11.
 - The settings window needs the Microsoft Edge WebView2 runtime. Windows 11 includes it; on Windows 10 it usually
   arrives with Microsoft Edge.
-- No administrator rights.
+- No administrator rights. Only if you want accents inside windows that run as administrator: see
+  [Enye as administrator](As-administrator).
 
 ## Download and run
 

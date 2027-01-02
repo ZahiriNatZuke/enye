@@ -27,7 +27,10 @@ CPU while idle, and it steps aside on its own when a game is in front.
   doing and, when it does not work in a program, why.
 - **With an icon or without it.** The icon next to the clock pauses, configures and exits; if you hide it, Enye keeps
   working and opening it again shows the settings.
-- **Private by design.** The resident program has no network access, is not elevated and does not record what you type.
+- **Private by design.** The resident program has no network access, needs no administrator rights and does not record what you type.
+- **Inside administrator windows too, safely.** Windows hides the keys of elevated windows from normal programs. Enye
+  can run as administrator for those, and then it lends its rights to nobody: keyboard keys only, nothing written,
+  and only from Program Files. See [Enye as administrator](https://github.com/ZahiriNatZuke/enye/wiki/As-administrator).
 
 ## How it looks
 

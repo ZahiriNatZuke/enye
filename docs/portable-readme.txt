@@ -16,4 +16,7 @@ of the computer, not from a removable or network drive).
 To remove it: turn that switch off, exit from the tray icon (or with "Exit
 Enye" in the settings) and delete this folder.
 
+To use it inside windows that run as administrator, it has to be installed in
+Program Files: see "Enye as administrator" in the guide.
+
 Guide, source code and licence: https://github.com/ZahiriNatZuke/enye

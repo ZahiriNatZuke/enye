@@ -13,6 +13,7 @@ con el aspecto de Windows 11. Retira solo su escucha del teclado mientras juegas
 - [Uso](Uso): el gesto, paso a paso.
 - [Configuración](Configuración): todas las opciones de la ventana de configuración.
 - [Modo juego](Modo-juego): cómo sabe Enye que hay un juego delante y qué hacer cuando no lo sabe.
+- [Como administrador](Como-administrador): acentos dentro de ventanas que corren como administrador, y qué cambia.
 - [Privacidad y seguridad](Privacidad-y-seguridad): qué puede ver Enye y qué no.
 - [Verificar una descarga](Verificar-una-descarga): suma de comprobación y firma.
 - [Compilar desde el código](Compilar-desde-el-código): para quien programa.

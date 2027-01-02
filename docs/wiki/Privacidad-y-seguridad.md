@@ -24,12 +24,16 @@ Un programa que escucha el teclado merece una explicación clara de lo que hace.
 
 ## Lo que Enye nunca hace
 
-- `enye.exe` **no tiene código de red**: no puede conectarse a ningún sitio.
-- Nunca pide permisos de administrador. Por eso no funciona dentro de ventanas que corren como administrador.
-  Desde la versión siguiente a la 0.2.0, si lo abres con «Ejecutar como administrador» lo dice y se cierra: sus
-  programas y su configuración están en carpetas donde cualquier programa tuyo puede escribir, y un Enye con esos
-  permisos se los prestaría.
-- Solo abre otros procesos con el permiso de leer la ruta de su ejecutable, nunca su memoria.
+- `enye.exe` **no tiene código de red**: no puede conectarse a ningún sitio. Si lo guardas en una unidad de red, es
+  Windows quien usa la red para leer sus ficheros.
+- Nunca pide permisos de administrador por su cuenta. Sin ellos no funciona dentro de ventanas que corren como
+  administrador. Si quieres acentos ahí, puedes abrirlo tú como administrador: desde la 0.3.0, un Enye que corre así
+  no le presta sus permisos a nadie. Solo atiende a las teclas del teclado, lee su configuración con los permisos
+  normales del escritorio, no escribe nada en disco y solo arranca desde una carpeta que nadie más que un
+  administrador puede cambiar. Todo el detalle está en [Enye como administrador](Como-administrador).
+- Solo abre otros procesos con el permiso de leer la ruta de su ejecutable, nunca su memoria. Como administrador abre
+  además el proceso que dibuja el escritorio, para tomar prestados sus permisos normales, y el de otro Enye en marcha,
+  para saber si tiene permisos de administrador.
 - No tiene telemetría, ni informes de fallos, ni actualización automática.
 
 La ventana de configuración (`enye-settings.exe`) es un programa aparte que solo corre mientras está abierta. Está
