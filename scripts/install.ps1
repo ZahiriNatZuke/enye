@@ -210,6 +210,11 @@ function Stop-Enye {
     Get-Installed | Stop-Process -Force
 }
 
+# A portable copy keeps the settings of the user inside its own folder, and this script replaces or removes that folder.
+if ((Test-Path -LiteralPath (Join-Path $target 'portable')) -and -not $Purge) {
+    throw "$target holds a portable Enye, with its settings inside. Move that folder elsewhere and run this again. Nothing was changed."
+}
+
 if ($Uninstall) {
     Stop-Enye
     Remove-ItemProperty -Path $runKey -Name 'Enye' -ErrorAction SilentlyContinue

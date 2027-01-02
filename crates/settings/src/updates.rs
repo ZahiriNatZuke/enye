@@ -22,7 +22,9 @@ pub const RELEASES_PAGE: &str = "https://github.com/ZahiriNatZuke/enye/releases/
 const PUBLIC_KEY: &str = include_str!("../release-key.pub");
 const PROGRAMS: [&str; 2] = ["enye.exe", "enye-settings.exe"];
 /// Folder of the download, next to the programs so that the swap is a rename.
-const WORK_FOLDER: &str = "update";
+const WORK_FOLDER: &str = ".enye-update";
+/// Says that the folder above was made here: without it, it is somebody else's and stays.
+const MARK: &str = "made-by-enye";
 const OLD: &str = "old";
 const MAX_MANIFEST: &str = "65536";
 const MAX_ZIP: &str = "67108864";
@@ -220,7 +222,7 @@ fn folder() -> Result<PathBuf, String> {
 /// Removes what an update leaves: the download and the programs it replaced.
 fn clean(folder: &Path) -> bool {
     let work = folder.join(WORK_FOLDER);
-    let mut done = !work.exists() || fs::remove_dir_all(&work).is_ok();
+    let mut done = !work.join(MARK).is_file() || fs::remove_dir_all(&work).is_ok();
     for name in PROGRAMS {
         let old = folder.join(name).with_extension(OLD);
         // Only what this program left: an `.old` next to a program that is missing is the way back.
@@ -278,11 +280,13 @@ pub fn install() -> Result<(), String> {
     }
     let folder = folder()?;
     let work = folder.join(WORK_FOLDER);
-    let _ = fs::remove_dir_all(&work);
-    fs::create_dir(&work).map_err(|_| "folder".to_string())?;
+    clean(&folder);
+    fs::create_dir(&work)
+        .and_then(|()| fs::write(work.join(MARK), ""))
+        .map_err(|_| "folder".to_string())?;
     let result = download(&manifest, &work).and_then(|programs| replace(&programs, &folder, &manifest.version));
     if result.is_err() {
-        let _ = fs::remove_dir_all(&work);
+        clean(&folder);
     }
     result
 }
@@ -415,6 +419,7 @@ mod tests {
             fs::write(folder.join(program), "before").unwrap();
             fs::write(from.join(program), "after").unwrap();
         }
+        fs::write(folder.join(WORK_FOLDER).join(MARK), "").unwrap();
         fs::write(folder.join("config.json"), "mine").unwrap();
         (folder, from)
     }
@@ -429,6 +434,15 @@ mod tests {
         assert_eq!(left, ["config.json", "enye-settings.exe", "enye.exe"]);
         assert_eq!(fs::read_to_string(folder.join("enye.exe")).unwrap(), "after");
         assert_eq!(fs::read_to_string(folder.join("config.json")).unwrap(), "mine");
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_enye_did_not_make_is_left_alone() {
+        let (folder, _) = place("foreign");
+        fs::remove_file(folder.join(WORK_FOLDER).join(MARK)).unwrap();
+        assert!(clean(&folder));
+        assert!(folder.join(WORK_FOLDER).join("Enye").join("enye.exe").is_file());
         fs::remove_dir_all(&folder).unwrap();
     }
 

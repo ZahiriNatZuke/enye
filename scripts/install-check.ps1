@@ -58,6 +58,13 @@ try {
     Check 'a failure halfway puts the previous program back and says so' ((Test-Path "$target\from-before.txt") -and (Test-Path "$target\enye.exe") -and $said -match 'previous one was put back') $said
     Check 'and no Enye was left running by a check that asked for none' (-not (Get-Process enye -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$root\*" }))
 
+    # A portable copy unzipped in that same place: its settings are inside the folder.
+    New-Item -ItemType Directory "$target\data" | Out-Null
+    Set-Content "$target\portable" ''; Set-Content "$target\data\config.json" 'mine'
+    $said = (Install 'NoStart') + (Install 'Uninstall')
+    Check 'a portable copy and its settings are left alone' ((Get-Content "$target\data\config.json" -ErrorAction SilentlyContinue) -eq 'mine' -and $said -match 'Nothing was changed') $said
+    Remove-Item "$target\portable", "$target\data" -Recurse -Force
+
     $said = Install 'Uninstall'
     Check 'and the entry of the list of installed programs' (-not (Test-Path $list))
     Check 'uninstalling removes the program, what it kept aside and the Start menu entry' (-not (Test-Path $target) -and -not (Test-Path "$target.previous") -and -not (Test-Path "$target.new") -and -not (Test-Path (Join-Path $menu 'Enye.lnk'))) $said

@@ -383,6 +383,16 @@ try {
       resident.kill();
     }
   }
+  // Updates: what the page shows and when it refuses, without installing anything.
+  await ev(`transient.update = { version: '99.0.0' }; transient.drafts = { 'add-gameFolders': 'half typed' }; render(); 1`);
+  check('a newer version is offered over the page', (await ev(`!!document.querySelector('[data-fid="update-now"]') && document.querySelector('#page').textContent.includes('99.0.0')`)));
+  await click('update-now'); await sleep(200);
+  check('with something half typed it is not installed', (await ev(`transient.update.wait === true && !transient.update.busy`)));
+  await ev(`transient.drafts = {}; transient.update = { version: '99.0.0', busy: true }; render(); 1`);
+  check('while it installs nothing can be changed', (await ev(`document.getElementById('page').inert && document.getElementById('nav').inert`)));
+  await ev(`transient.update = { version: '99.0.0' }; render(); 1`);
+  await click('update-later');
+  check('and it can be put off', (await ev(`!document.querySelector('[data-fid="update-now"]') && !document.getElementById('page').inert`)));
   check('no script errors', errors.length === 0, errors.join(' | '));
   check('config stayed valid JSON with version 1', config().version === 1);
 } catch (error) {

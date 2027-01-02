@@ -738,9 +738,9 @@ const pages = {
 
 /** What was found, over every page, until it is installed or put off. */
 function updateBanner() {
-  const { version, busy, failed } = transient.update;
+  const { version, busy, failed, wait } = transient.update;
   if (!version) return null;
-  const text = busy ? t("updateBusy") : failed ? t("updateFailed") : t("updateFound")(version);
+  const text = busy ? t("updateBusy") : failed ? t("updateFailed") : wait ? t("updateWait") : t("updateFound")(version);
   return el("div", { class: "banner quiet", role: "status" }, icon("info"), el("div", { class: "banner-text" }, text), !busy && [
     action("update-later", t("updateLater"), () => { transient.update = {}; transient.focus = "@page"; render(); }),
     failed ? action("update-page", t("updatePage"), async () => { if (!(await invoke("open_releases"))) fail("actionError"); })
@@ -765,6 +765,11 @@ async function findUpdate(asked) {
 
 async function installUpdate() {
   const { version } = transient.update;
+  // The window closes at the end: nothing half typed or unsaved may be lost with it.
+  if (pendingWork()) {
+    transient.update = { version, wait: true };
+    return render();
+  }
   transient.update = { version, busy: true };
   render();
   try {
@@ -960,10 +965,12 @@ async function importPowerToys() {
   render();
 }
 
+/** Something that closing the window now would lose. */
+const pendingWork = () => saving || unsaved || transient.saveFailed || state.configUnreadable || Object.keys(transient.drafts).length > 0;
+
 /** Minimising closes the window and leaves Enye in the notification area, unless something here still needs the user. */
 window.enyeMinimized = async () => {
-  const busy = saving || unsaved || transient.saveFailed || transient.undo || transient.importConfirm || state.configUnreadable || Object.keys(transient.drafts).length > 0;
-  if (busy) return;
+  if (pendingWork() || transient.undo || transient.importConfirm || transient.update.busy) return;
   try {
     await invoke("close_to_tray");
   } catch {
@@ -1041,6 +1048,8 @@ function render() {
         el("div", { class: "brand-state" }, el("span", { class: "dot" + dot }), status))),
     ...PAGES.slice(0, 5).map(navItem), el("div", { class: "nav-spacer" }), navItem("about"));
   const main = document.getElementById("page");
+  // Nothing can be changed while an update is being installed: the window is about to close.
+  main.inert = nav.inert = Boolean(transient.update.busy);
   const scroll = main.scrollTop;
   const closeError = () => { transient.error = ""; transient.focus = "@page"; render(); };
   // Settings that could not be read are not shown as if they were the user's: nothing here may be saved over them.
