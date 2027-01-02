@@ -93,21 +93,6 @@ jobs:
           }
           if ($failed) { throw 'The self-test failed.' }
 
-      - name: The bar next to the cursor in File Explorer, a WebView2 window and the search of Windows
-        shell: pwsh
-        run: |
-          pwsh -NoProfile -File scripts\caret-check.ps1 -Folder target\release -Out "$env:RUNNER_TEMP\caret"
-          if ($LASTEXITCODE -ne 0) { throw 'The bar is not next to the cursor somewhere.' }
-
-      - name: Keep the screenshots of the bar
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bar-next-to-the-cursor-${{ matrix.os }}
-          path: ${{ runner.temp }}/caret
-          if-no-files-found: warn
-          retention-days: 7
-
       # In throwaway folders of this throwaway machine: it stops any Enye that is running, so it is not run elsewhere.
       - name: Installer, from a first install to the uninstall
         shell: pwsh
@@ -151,6 +136,21 @@ jobs:
         with:
           name: settings-window-${{ matrix.os }}
           path: ${{ runner.temp }}/shots
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: The bar next to the cursor in File Explorer, a WebView2 window and the search of Windows
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File scripts\caret-check.ps1 -Folder target\release -Out "$env:RUNNER_TEMP\caret"
+          if ($LASTEXITCODE -ne 0) { throw 'The bar is not next to the cursor somewhere.' }
+
+      - name: Keep the screenshots of the bar
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bar-next-to-the-cursor-${{ matrix.os }}
+          path: ${{ runner.temp }}/caret
           if-no-files-found: warn
           retention-days: 7
 

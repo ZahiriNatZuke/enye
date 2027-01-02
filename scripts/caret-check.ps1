@@ -21,6 +21,15 @@ public static class Desk {
   [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
   // Called from here because PowerShell turns a null title into an empty one, which matches nothing.
   public static IntPtr Bar() { return FindWindowW("EnyeBar", null); }
+  delegate bool Each(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Each each, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder name, int size);
+  // The page of a browser inside a window: asked directly, it always answers; through the window, only sometimes.
+  public static IntPtr Page(IntPtr window) {
+    IntPtr page = IntPtr.Zero;
+    EnumChildWindows(window, (h, l) => { var name = new System.Text.StringBuilder(64); GetClassNameW(h, name, 64); if (name.ToString() == "Chrome_RenderWidgetHostHWND") page = h; return page == IntPtr.Zero; }, IntPtr.Zero);
+    return page;
+  }
   public static int Width() { return GetSystemMetrics(0); }
   public static int Height() { return GetSystemMetrics(1); }
   [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
@@ -101,8 +110,14 @@ try {
     Start-Sleep -Seconds 6; $settings.Refresh()
     if ($settings.HasExited -or $settings.MainWindowHandle -eq 0) { 'SKIP  webview: no WebView2 window here'; return }
     [void][Desk]::Front($settings.MainWindowHandle)
-    $root = $UIA::FromHandle($settings.MainWindowHandle)
-    for ($i = 0; $i -lt 40 -and -not $page; $i++) { $page = Find-Elements $root 'Button' | Where-Object { $_.Current.Name -match '^Characters' } | Select-Object -First 1; Start-Sleep -Milliseconds 400 }
+    for ($i = 0; $i -lt 40 -and -not $page; $i++) {
+      Start-Sleep -Milliseconds 400
+      $browser = [Desk]::Page($settings.MainWindowHandle)
+      if ($browser -eq [IntPtr]::Zero) { continue }
+      $root = $UIA::FromHandle($browser)
+      $page = Find-Elements $root 'Button' | Where-Object { $_.Current.Name -match '^Characters' } | Select-Object -First 1
+    }
+    if (-not $page) { throw "the page does not show its buttons (browser window $browser)" }
     Invoke-Element $page; Start-Sleep -Milliseconds 800
     (Find-Elements $root 'Edit' | Where-Object { $_.Current.IsEnabled } | Select-Object -Last 1).SetFocus(); Start-Sleep -Milliseconds 500
     Test-Gesture 'webview' $settings.Id
