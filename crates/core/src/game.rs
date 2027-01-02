@@ -50,14 +50,19 @@ fn file_name(path: &str) -> &str {
     path.rsplit(['\\', '/']).next().unwrap_or(path)
 }
 
-/// An entry with a path separator is searched in the whole path; otherwise only in the file name.
-fn matches_entry(path_lower: &str, entry: &str) -> bool {
+/// How an entry of a list of programs is compared with the path of an executable:
+/// - with a path separator, as a fragment of the whole path;
+/// - ending in `.exe`, as the exact file name (`word.exe` is not `1password.exe`);
+/// - otherwise, as a fragment of the file name, the way PowerToys does (`notepad` is also `notepad++`).
+pub fn matches_entry(path_lower: &str, entry: &str) -> bool {
     let entry = entry.trim().to_lowercase().replace('/', "\\");
     if entry.is_empty() {
         return false;
     }
     if entry.contains('\\') {
         path_lower.contains(&entry)
+    } else if entry.ends_with(".exe") {
+        file_name(path_lower) == entry
     } else {
         file_name(path_lower).contains(&entry)
     }
@@ -72,7 +77,7 @@ pub fn classify(cfg: &Config, known_games: &HashSet<String>, exe_path: &str) -> 
     if cfg.excluded_apps.iter().any(|e| matches_entry(&path, e)) {
         return Verdict::Excluded;
     }
-    if !cfg.game_mode {
+    if !cfg.game_mode || cfg.allowed_apps.iter().any(|e| matches_entry(&path, e)) {
         return Verdict::Allow;
     }
     if cfg.detect_windows_games && known_games.contains(&path) {
@@ -97,6 +102,31 @@ pub fn classify(cfg: &Config, known_games: &HashSet<String>, exe_path: &str) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_ending_in_exe_is_the_whole_name() {
+        let cfg = Config {
+            excluded_apps: vec!["word.exe".into(), "pad".into()],
+            ..Config::default()
+        };
+        let none = HashSet::new();
+        assert_eq!(classify(&cfg, &none, "C:\\Office\\WORD.EXE"), Verdict::Excluded);
+        assert_eq!(classify(&cfg, &none, "C:\\Apps\\1Password.exe"), Verdict::Allow, "not a fragment");
+        assert_eq!(classify(&cfg, &none, "C:\\Apps\\notepad++.exe"), Verdict::Excluded, "without .exe it is a fragment");
+    }
+
+    #[test]
+    fn a_program_the_user_allows_is_never_a_game_but_can_still_be_excluded() {
+        let tool = "D:\\SteamLibrary\\steamapps\\common\\Blender\\blender.exe";
+        let mut cfg = Config::default();
+        let games: HashSet<String> = [tool.to_lowercase()].into_iter().collect();
+        assert_eq!(classify(&cfg, &games, tool), Verdict::WindowsGame);
+        cfg.allowed_apps = vec!["blender.exe".into()];
+        assert_eq!(classify(&cfg, &games, tool), Verdict::Allow);
+        assert_eq!(classify(&cfg, &HashSet::new(), tool), Verdict::Allow, "nor by its folder");
+        cfg.excluded_apps = vec!["blender.exe".into()];
+        assert_eq!(classify(&cfg, &games, tool), Verdict::Excluded, "the exclusion is the user's own word");
+    }
 
     fn known(paths: &[&str]) -> HashSet<String> {
         paths.iter().map(|p| p.to_lowercase()).collect()
