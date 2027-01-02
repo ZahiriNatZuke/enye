@@ -384,6 +384,8 @@ extern "system" {
     pub fn GetUserDefaultUILanguage() -> u16;
     pub fn GetCurrentProcess() -> HANDLE;
     pub fn K32GetProcessMemoryInfo(process: HANDLE, counters: *mut PROCESS_MEMORY_COUNTERS_EX, size: u32) -> i32;
+    pub fn LoadLibraryExW(name: *const u16, file: HANDLE, flags: u32) -> HANDLE;
+    pub fn GetProcAddress(module: HANDLE, name: *const u8) -> *const c_void;
 }
 
 #[link(name = "shell32")]

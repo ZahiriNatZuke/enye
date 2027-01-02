@@ -27,10 +27,14 @@ carpeta.
 
 ## El carácter sale en otro sitio, o la letra no se sustituye
 
-Enye escribe la letra y, al soltarla, manda Retroceso seguido del carácter elegido. Algunos programas lo tratan de
-forma rara (ciertos escritorios remotos y juegos con su propia entrada de texto). Si te pasa, añade ese programa a las
-aplicaciones excluidas y cuéntalo en las [incidencias](https://github.com/ZahiriNatZuke/enye/issues) con el nombre del
-programa.
+La letra se escribe al pulsarla. Al soltar, Enye la sustituye: escribe la letra una vez más, borra las dos copias y
+escribe el carácter elegido. La copia de más está por los campos que completan lo que escribes (la barra de direcciones
+del navegador, el cuadro Ejecutar, una celda de una hoja de cálculo): dejan su sugerencia seleccionada detrás de la
+letra, y un Retroceso solo quitaría la sugerencia y dejaría la letra. Antes de la 0.2.0 eso daba «nñ» en esos campos.
+
+Algunos programas tratan la sustitución de forma rara (ciertos escritorios remotos y juegos con su propia entrada de
+texto). Si te pasa, añade ese programa a las aplicaciones excluidas y cuéntalo en las
+[incidencias](https://github.com/ZahiriNatZuke/enye/issues) con el nombre del programa y lo que quedó escrito.
 
 ## Las teclas de puntuación no hacen lo esperado en mi teclado
 
@@ -44,8 +48,13 @@ Enye sigue funcionando sin él, y `config.json` se puede editar a mano.
 
 ## Límites conocidos
 
-- Probado solo en Windows 11.
+- Probado en Windows 11; las comprobaciones automáticas corren además en Windows Server 2022, de la generación de
+  Windows 10.
 - Ocho conjuntos de caracteres incluidos; añade lo que falte en **Mis caracteres**.
 - La descripción bajo la barra muestra el código Unicode, no el nombre del carácter.
 - Todavía no hay instalador ni actualización automática.
 - Un clic del ratón en otro sitio con la barra abierta no se detecta; el gesto termina al soltar la letra.
+- En un campo que ya está en su límite de caracteres cuando escribes la letra, la sustitución borra un carácter de más:
+  el campo rechaza la copia extra de la letra. Vuelve a escribir el que falta.
+- Si un campo sugiere también una terminación para la letra repetida (una dirección que empieza por «aa», por
+  ejemplo), la letra se queda junto al acento, como antes de la 0.2.0.

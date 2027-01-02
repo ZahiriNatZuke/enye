@@ -114,6 +114,33 @@ enum State {
     },
 }
 
+/// What turns the letter just typed into the picked character.
+///
+/// A lone backspace is not enough everywhere. A field that completes what is being typed (the
+/// address bar of a browser, the Run box, a spreadsheet cell, a search box) leaves its suggestion
+/// selected after the letter, and there a backspace removes the suggestion and keeps the letter:
+/// the result was "nñ". Enye cannot see that selection, so it does what is right in both cases:
+/// it types the letter once more, which replaces the suggestion if there is one, erases both
+/// copies and types the character. The second copy is the same letter because the field has just
+/// accepted it; in a field that is already full it is refused, and one character more is erased.
+fn replacement(letter: u32, picked: &str) -> Vec<Out> {
+    let filler = match letter {
+        0x41..=0x5A => Some(char::from(letter as u8 + 32)),
+        0x30..=0x39 => Some(char::from(letter as u8)),
+        // Punctuation depends on the keyboard layout: the plain backspace stays.
+        _ => None,
+    };
+    match filler {
+        Some(c) => vec![
+            Out::Text(c.to_string()),
+            Out::Backspace,
+            Out::Backspace,
+            Out::Text(picked.to_string()),
+        ],
+        None => vec![Out::Backspace, Out::Text(picked.to_string())],
+    }
+}
+
 pub struct Machine {
     settings: Settings,
     state: State,
@@ -391,7 +418,7 @@ impl Machine {
                     actions.push(Action::Hide);
                     actions.push(Action::Timer(None));
                     if let Some(c) = picked {
-                        actions.push(Action::Inject(vec![Out::Backspace, Out::Text(c.clone())]));
+                        actions.push(Action::Inject(replacement(letter, &c)));
                         actions.push(Action::Used(c));
                     }
                     return Step { swallow: false, actions };
@@ -431,7 +458,9 @@ impl Machine {
                 actions.push(Action::Timer(None));
                 let swallow = picked.is_some();
                 if let Some(c) = picked {
-                    actions.push(Action::Inject(vec![Out::Backspace, Out::Text(c.clone()), Out::KeyDown(ev.key)]));
+                    let mut outs = replacement(letter, &c);
+                    outs.push(Out::KeyDown(ev.key));
+                    actions.push(Action::Inject(outs));
                     actions.push(Action::Used(c));
                 }
                 self.arm(&ev, src, &mut actions);
@@ -547,6 +576,10 @@ mod tests {
     struct Sim {
         m: Machine,
         text: String,
+        /// The field completes what is typed, as an address bar does: after a typed character its
+        /// suggestion stays selected, and a backspace removes the suggestion, not the character.
+        completes: bool,
+        suggestion: bool,
         bar: Option<(Vec<String>, Option<usize>)>,
         timer: Option<u32>,
         now: u64,
@@ -566,6 +599,8 @@ mod tests {
             Self {
                 m: Machine::new(settings),
                 text: String::new(),
+                completes: false,
+                suggestion: false,
                 bar: None,
                 timer: None,
                 now: 1000,
@@ -585,6 +620,8 @@ mod tests {
 
         fn type_key(&mut self, vk: u32) {
             let mods = self.mods();
+            // Typing replaces the selected suggestion; a key pressed by the user brings a new one.
+            self.suggestion = self.completes && matches!(vk, 0x41..=0x5A);
             match vk {
                 0x41..=0x5A => {
                     let c = (vk as u8 + 32) as char;
@@ -604,9 +641,15 @@ mod tests {
                         for out in outs {
                             match out {
                                 Out::Backspace => {
-                                    self.text.pop();
+                                    if !std::mem::take(&mut self.suggestion) {
+                                        self.text.pop();
+                                    }
                                 }
-                                Out::Text(t) => self.text.push_str(&t),
+                                // What Enye types matches no suggestion: it only replaces the one there.
+                                Out::Text(t) => {
+                                    self.suggestion = false;
+                                    self.text.push_str(&t);
+                                }
                                 Out::KeyDown(k) | Out::Tap(k) => self.type_key(k.vk),
                             }
                         }
@@ -670,6 +713,43 @@ mod tests {
             let (chars, sel) = self.bar.as_ref()?;
             sel.map(|i| chars[i].as_str())
         }
+    }
+
+    /// An address bar, a Run box or a spreadsheet cell suggest the rest of the word and leave it
+    /// selected. A lone backspace would only remove that suggestion and the result would be "nñ".
+    #[test]
+    fn a_field_that_completes_what_is_typed_still_gets_one_character() {
+        let mut sim = Sim::new(Trigger::Space);
+        sim.completes = true;
+        sim.press(N);
+        assert!(sim.suggestion, "the field offers its suggestion after the letter");
+        sim.press(VK_SPACE);
+        sim.fire();
+        sim.release(VK_SPACE);
+        sim.release(N);
+        assert_eq!(sim.text, "ñ");
+        assert!(!sim.suggestion);
+
+        let mut sim = Sim::new(Trigger::Hold);
+        sim.completes = true;
+        sim.press(N);
+        sim.fire();
+        sim.press(VK_RIGHT);
+        sim.release(VK_RIGHT);
+        assert_eq!(sim.selected(), Some("ñ"));
+        sim.release(N);
+        assert_eq!(sim.text, "ñ");
+    }
+
+    #[test]
+    fn another_key_in_a_field_that_completes_keeps_the_order() {
+        let mut sim = Sim::new(Trigger::Space);
+        sim.completes = true;
+        sim.press(N);
+        sim.press(VK_SPACE);
+        sim.fire();
+        sim.press(X);
+        assert_eq!(sim.text, "ñx");
     }
 
     #[test]
