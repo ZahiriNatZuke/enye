@@ -27,7 +27,11 @@ y sin gastar procesador en reposo, y se aparta solo cuando hay un juego en prime
   haciendo Enye y, cuando no funciona en un programa, por qué.
 - **Con icono o sin él.** El icono junto al reloj pausa, configura y cierra; si lo ocultas, Enye sigue funcionando y
   abrirlo otra vez muestra la configuración.
-- **Privado por diseño.** El programa residente no usa la red, no se eleva y no registra lo que escribes.
+- **Privado por diseño.** El programa residente no usa la red, no necesita permisos de administrador y no registra lo que escribes.
+- **También dentro de ventanas de administrador, sin riesgo.** Windows esconde a los programas normales las teclas de
+  las ventanas elevadas. Enye puede correr como administrador para esas, y entonces no le presta sus permisos a
+  nadie: solo teclas del teclado, nada escrito en disco y solo desde Archivos de programa. Mira
+  [Enye como administrador](https://github.com/ZahiriNatZuke/enye/wiki/Como-administrador).
 
 ## Cómo se ve
 

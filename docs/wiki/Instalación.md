@@ -7,7 +7,8 @@
 - Windows 10 (versión 1809 o posterior) o Windows 11, de 64 bits. Enye está probado en Windows 11.
 - La ventana de configuración necesita el runtime de Microsoft Edge WebView2. Windows 11 lo incluye; en Windows 10
   suele llegar con Microsoft Edge.
-- No hacen falta permisos de administrador.
+- No hacen falta permisos de administrador. Solo si quieres acentos dentro de ventanas que corren como
+  administrador: mira [Enye como administrador](Como-administrador).
 
 ## Descargar y ejecutar
 

@@ -31,8 +31,16 @@ Only the latest published version receives fixes.
 
 ## What Enye promises
 
-- The resident program (`enye.exe`) never uses the network, is never elevated and does not store or log typed keys.
-- It only opens other processes to read the path of their executable.
+- The resident program (`enye.exe`) never uses the network, never asks for elevation and does not store or log typed
+  keys.
+- Run as administrator by the user, it lends those rights to nobody. A program of the same user without those rights
+  cannot, through Enye: run code with them, make Enye write, remove or read a file for it, make Enye type text of its
+  choosing into a window, or get a settings window with those rights. To that end it takes keys from the keyboard
+  only, reads its settings with the rights of the desktop, writes nothing, and starts only from a folder inside
+  Program Files that nobody but administrators can change. The guide page "Enye as administrator" has the detail.
+- Whatever Enye types goes to the window the gesture was made in, or nowhere.
+- It only opens other processes to read the path of their executable; as administrator, also the process that draws
+  the desktop (to borrow its rights) and another running Enye (to know its rights).
 - With a recognised game or an excluded application in front, its keyboard hook is removed. In any other program in
   exclusive full screen the hook stays and the bar does not open.
 

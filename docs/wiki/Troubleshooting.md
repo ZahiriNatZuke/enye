@@ -31,9 +31,13 @@ They are only numbers: Enye keeps neither the keys nor the text.
 - **Is it paused or turned off?** The window says so at the top, with **Resume**. In the tray menu the entry reads
   **Paused** while it is.
 - **Does that key have characters?** Only keys with characters in your enabled sets, or in **My characters**, react.
-- **Is the window running as administrator?** Enye is not elevated, so Windows does not let it see keys typed into
-  elevated windows. This is by design. It also happens when it is the browser or the Explorer that was opened as
-  administrator: in the Task Manager, Details tab, add the "Elevated" column.
+- **Is the window running as administrator?** Windows does not let a normal program see keys typed into elevated
+  windows. It also happens when it is the browser or the Explorer that was opened as administrator: in the Task
+  Manager, Details tab, add the "Elevated" column. To have accents there, Enye has to run as administrator too, from
+  Program Files: [Enye as administrator](As-administrator) says how, and what changes.
+- **Does Enye run as administrator and not answer?** In that mode it answers only to keys of the keyboard: the
+  on-screen keyboard, dictation, remote control and tools that remap keys open no bar. And of **My characters** it
+  uses single letters only.
 - **Is the program excluded or treated as a game?** The first page of the settings names it. To ask about one
   program: `.\enye.exe --check-game "<path to the program>" | Out-Host`.
 - **Is PowerToys Quick Accent on?** Both react to the same keys and get in each other's way. Keep only one.

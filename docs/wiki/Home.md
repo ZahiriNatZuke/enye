@@ -13,6 +13,7 @@ Windows 11. It removes its keyboard listener on its own while you play.
 - [Usage](Usage): the gesture, step by step.
 - [Settings](Settings): every option of the settings window.
 - [Game mode](Game-mode): how Enye knows a game is in front and what to do when it does not.
+- [As administrator](As-administrator): accents inside windows that run as administrator, and what changes.
 - [Privacy and security](Privacy-and-security): what Enye can and cannot see.
 - [Verify a download](Verify-a-download): checksum and signature.
 - [Build from source](Build-from-source): for developers.

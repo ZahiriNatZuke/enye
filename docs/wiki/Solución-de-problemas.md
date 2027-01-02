@@ -32,9 +32,14 @@ Son solo números: Enye no guarda qué teclas ni qué texto.
   **Pausado** mientras lo está.
 - **¿Esa tecla tiene caracteres?** Solo reaccionan las teclas con caracteres en los conjuntos activos o en **Mis
   caracteres**.
-- **¿La ventana corre como administrador?** Enye no se eleva, así que Windows no le deja ver las teclas escritas en
-  ventanas elevadas. Es a propósito. Pasa también si es el navegador o el Explorador el que se abrió como
-  administrador: en el Administrador de tareas, pestaña Detalles, añade la columna «Con privilegios elevados».
+- **¿La ventana corre como administrador?** Windows no deja que un programa normal vea las teclas escritas en
+  ventanas elevadas. Pasa también si es el navegador o el Explorador el que se abrió como administrador: en el
+  Administrador de tareas, pestaña Detalles, añade la columna «Con privilegios elevados». Para tener acentos ahí,
+  Enye tiene que correr también como administrador, desde Archivos de programa:
+  [Enye como administrador](Como-administrador) explica cómo y qué cambia.
+- **¿Enye corre como administrador y no responde?** En ese modo solo atiende a las teclas del teclado: el teclado en
+  pantalla, el dictado, el control remoto y las herramientas que reasignan teclas no abren la barra. Y de **Mis
+  caracteres** solo usa las letras sueltas.
 - **¿El programa está excluido o cuenta como juego?** La primera página de la configuración lo nombra. Para
   preguntarlo por un programa concreto: `.\enye.exe --check-game "<ruta del programa>" | Out-Host`.
 - **¿Está activo Quick Accent de PowerToys?** Los dos reaccionan a las mismas teclas y se estorban. Deja solo uno.

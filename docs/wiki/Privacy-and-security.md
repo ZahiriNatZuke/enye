@@ -24,11 +24,16 @@ it checks when it starts.
 
 ## What Enye never does
 
-- `enye.exe` has **no network code**: it cannot connect anywhere.
-- It never asks for administrator rights. Because of that, it does not work inside windows that run as administrator.
-  From the version after 0.2.0, opened with "Run as administrator" it says so and ends: its programs and its settings
-  live in folders any program of yours can write to, and an Enye with those rights would lend them.
-- It opens other processes only with the right to read their executable path, never their memory.
+- `enye.exe` has **no network code**: it cannot connect anywhere. If you keep it on a network drive, it is Windows
+  that uses the network to read its files.
+- It never asks for administrator rights by itself. Without them it does not work inside windows that run as
+  administrator. If you want accents there, you can open it as administrator yourself: from 0.3.0, an Enye that runs
+  so lends its rights to nobody. It answers only to keys of the keyboard, reads its settings with the normal rights
+  of the desktop, writes nothing to disk and only starts from a folder nobody but an administrator can change. All
+  the detail is in [Enye as administrator](As-administrator).
+- It opens other processes only with the right to read their executable path, never their memory. As administrator it
+  also opens the process that draws the desktop, to borrow its normal rights, and that of another running Enye, to
+  know whether it has administrator rights.
 - It has no telemetry, no crash reports and no automatic update.
 
 The settings window (`enye-settings.exe`) is a separate program that only runs while it is open. It is built with

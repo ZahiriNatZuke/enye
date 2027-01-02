@@ -5,17 +5,48 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-What two more reviews found once 0.2.0 was out: one of the result against what was asked for, one of security.
+## [0.3.0] - 2027-01-02
+
+Enye can run as administrator, to work inside windows that run as administrator, without lending those rights to
+anybody. And what three more reviews found once 0.2.0 was out: one of the result against what was asked for, two of
+security.
+
+### Added
+
+- **Enye as administrator.** Windows hides the keys typed into elevated windows from normal programs, so Enye has to
+  be elevated to work there. An elevated program is a target for every other program of the session, so an Enye that
+  has more rights than the desktop trusts nothing those programs can touch:
+  - it answers only to keys of the keyboard. Keys sent by a program pass through untouched, and it keeps its own count
+    of the keys held instead of asking Windows, whose answer can be forged. The on-screen keyboard, dictation, remote
+    control and key remapping tools do not open the bar in this mode;
+  - it reads its settings with the rights of the desktop, not its own, from a fixed disk only, with a limit on size
+    and time, and uses of "My characters" only single non-English letters;
+  - it writes, renames and removes nothing: the order by usage lives in memory;
+  - it asks nothing of other programs through accessibility;
+  - it starts its settings window with the rights of the desktop and a clean environment, or not at all; that window,
+    opened as administrator, opens itself again without those rights;
+  - it starts only from a folder inside Program Files that nobody but administrators can change, and says why when it
+    does not;
+  - opened while a copy without those rights runs, it says so and offers to take its place;
+  - `--state` and the settings window say that it runs as administrator.
+  The guide has a new page, "Enye as administrator", with all of it.
+- `scripts/install.ps1 -AllUsers -Zip <release zip> -Sha256 <value>`, for an elevated PowerShell: installs Enye in
+  Program Files from the release zip, checked inside Program Files before anything is unpacked. `-AllUsers -Uninstall`
+  removes it.
+- `enye.exe --check-folder` says whether a copy is where it may run as administrator.
+- `enye.exe --selftest restricted` runs the agent as it runs as administrator. CI runs it on both images.
 
 ### Security
 
-- **Enye no longer runs as administrator.** Started with "Run as administrator", it says why and ends; the settings
-  window does the same. Its programs
-  and its settings live in folders that any program of the user can write to, so an elevated Enye would start whatever
-  was put in place of its settings window, and write wherever its settings folder was pointed, with rights that
-  program did not have. 0.2.0 also let programs without those rights send it commands, which made that reachable
-  without the user doing anything; that opening is closed. On a computer with the elevation prompt turned off nothing
-  changes. Enye still does not work inside windows that run as administrator, as before.
+- **Whatever Enye types goes to the window of the gesture, or nowhere.** Before each group of keys it sends (the
+  backspaces, the text, a key sent again) it looks at the window in front; if another window took the keyboard in
+  between, nothing more is sent. The Start menu handing over to its search panel still counts as one place.
+- The two programs load system libraries from the Windows folder only, also those loaded later.
+- The settings window cannot be navigated away from its own page, and a network path typed as a game folder is not
+  looked up.
+- A message that says the session is ending ends Enye, wherever it came from: it never stays alive and deaf.
+- With "Sort by usage" off, counters that could not be removed when Enye started are removed as soon as they can be.
+- The release waits for the checks of both Windows images, and the installer script takes every path literally.
 - A forged internal message could make Enye read a made-up address and end. The message carries nothing now.
 - Many requests to reload the settings in a row start one read, not one thread each.
 - Starting Enye again gives the right to come to the front to the copy that runs, not to every program.
