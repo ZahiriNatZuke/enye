@@ -79,7 +79,7 @@ settings, the environment of the child, the manual check script, the texts).
   - Files or modules: `.sdd/changes/enye-administrator-mode/review.md`
   - Verification: the review's report; re-check of each fix; T11 again
   - Depends on: T1 to T12
-- [ ] T14 — Version 0.3.0: pull request, CI, tag, release, verification, install, wiki (REQ-017)
+- [x] T14 — Version 0.3.0: pull request, CI, tag, release, verification, install, wiki (REQ-017)
   - Files or modules: version files
   - Verification: as for 0.2.0
   - Depends on: T13

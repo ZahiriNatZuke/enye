@@ -2,7 +2,7 @@
 
 ## Environment
 
-- Revision: `c78fa1b` on `feat/administrator-mode` (pull request 9)
+- Revision: `64d7d74` on `main` (pull request 9, tag `v0.3.0`)
 - Relevant runtime and tool versions: Rust stable on Windows 11 (local) and on the `windows-2022` and `windows-latest` GitHub images (CI run 53279323545)
 
 ## Evidence
@@ -27,7 +27,7 @@
 | REQ-014 | `scripts/install-check.ps1` in CI, 12 all-users cases | pass | both images: refused outside Program Files, wrong SHA-256 installs nothing and leaves an installed copy untouched and running, two programs only, owner `S-1-5-32-544`, `--check-folder` exit 0, common Start menu entry, not started, update keeps nothing, failure halfway leaves the previous program, uninstall |
 | REQ-015 | Review of the guide pages, READMEs, `SECURITY.md`, changelog; `check-repo` | pass | `repository rules ok (136 files, version 0.3.0)` |
 | REQ-016 | Adversarial review of the finished code, clean context, two passes | pass | `review.md`: six findings and nine hardening points in the first pass, three findings and nine hardening points in the second, all fixed. The manual check was run after every fix to the program (07:31) |
-| REQ-017 | Release 0.3.0 | TBD | TBD |
+| REQ-017 | Release `v0.3.0` from commit `64d7d74` after a green CI on `main`; anonymous download; `sha256sum -c SHA256SUMS`; `gh attestation verify` of the zip and of `install.ps1` with the workflow and the tag; the same files claimed as `v0.2.0`; an altered copy; `cmp` of the installer with the repository; install on the owner's PC; like-for-like measurement against 0.2.0 | pass | release workflow run 53288472054: build, attest, manifest, release all success; both checksums OK; both attestations exit 0, as `v0.2.0` exit 1, altered installer exit 1; installer identical to the repository at the tag; installed files identical to the release; `--probe`: `text="ñ" bar=true`; at rest after one gesture, same throwaway settings: 0.2.0 1.98 MB and 0.3.0 1.92 MB private, 1 thread and 0 ms of processor both; wiki pushed (`38ec20a`) |
 | REQ-018 | `ui-check`; CI; unit tests | pass | `ui-check` 68 PASS; the release gate and cargo-deny pin run in CI |
 | REQ-019 | manual check of 2027-01-02 07:31 on the owner's PC (`scripts/elevated-check.ps1`, seven elevation prompts accepted by the owner) | pass | "a copy without administrator rights runs and says so: as administrator no", then "after answering Yes, the copy that runs is the one with administrator rights: as administrator yes" |
 

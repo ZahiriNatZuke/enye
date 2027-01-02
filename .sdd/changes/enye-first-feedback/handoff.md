@@ -1,25 +1,28 @@
-# Handoff: First user feedback: bar at the text cursor, own drop-down, tray options, pause state
+# Handoff: First user feedback (0.2.0)
 
 ## Current state
 
-- SDD status:
-- Last completed gate:
-- Current revision:
+- SDD status: closing, to be closed with this record
+- Last completed gate: conformance
+- Current revision: `64d7d74` on `main`, tag `v0.3.0`
 
 ## What changed
 
-- Summarize completed work without reproducing the full Git history.
+- Published in 0.2.0: the bar next to the text cursor, Enye without an icon, the pause entry that says its state,
+  the gesture in boxes that complete what is typed, the state and diagnostics, the never-games list.
+- Published in 0.3.0: what the reviews after 0.2.0 found, and the bar in three sizes.
 
 ## Decisions
 
-- Record decisions that a future session cannot reliably derive from code alone.
+- One version for each round of feedback, and the reviews before the tag: in 0.2.0 they were run after it.
+- Medium is the size the bar always had and stays the default; small is 0.8 and large 1.3 of it.
 
 ## Next action
 
-- State the single best next step and any prerequisite context.
+- None owed. Not verified: modifier keys after locking the session (G-14). Not reproduced: the tester's report about
+  the Explorer search box and a web messaging application.
 
 ## Memory
 
-- Canonical note:
-- Indexes updated:
-
+- Canonical note: `projects/enye/overview.md` in the Obsidian vault
+- Indexes updated: none needed beyond the existing Enye pointer

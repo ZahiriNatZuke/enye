@@ -4,9 +4,9 @@
   "title": "First user feedback: bar at the text cursor, own drop-down, tray options, pause state",
   "mode": "standard",
   "traceability": "strict",
-  "status": "implementing",
+  "status": "closed",
   "createdAt": "2027-01-02T03:16:07.189Z",
-  "updatedAt": "2027-01-02T03:53:08.295Z",
+  "updatedAt": "2027-01-02T11:21:23.153Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -21,22 +21,22 @@
       "actor": "user"
     },
     "quality": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2027-01-02T11:19:20.325Z",
+      "evidence": "sdd check green; fmt, clippy -D warnings, tests (99+5), release build, self-test in three modes, ui-check 69 PASS, window-check, installer check: green locally and on both CI images (run 53287550434 on main)",
+      "actor": "user"
     },
     "conformance": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2027-01-02T11:20:31.240Z",
+      "evidence": "deep review: three blind reviewers before 0.2.0 (50 findings, blind-review.md), result, security and design reviews after it, design judge on the bar size; published in v0.3.0",
+      "actor": "user"
     },
     "memory": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2027-01-02T11:21:22.936Z",
+      "evidence": "handoff.md written; durable decisions in the vault note projects/enye/overview.md (verified today) and a feedback memory on test coverage; no secrets or personal data",
+      "actor": "user"
     }
   },
   "history": [
@@ -97,6 +97,58 @@
       "to": "implementing",
       "at": "2027-01-02T03:53:08.295Z",
       "reason": "Specification and plan gates approved"
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2027-01-02T11:19:20.078Z",
+      "reason": "implementation finished, released as v0.3.0"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2027-01-02T11:19:20.325Z",
+      "evidence": "sdd check green; fmt, clippy -D warnings, tests (99+5), release build, self-test in three modes, ui-check 69 PASS, window-check, installer check: green locally and on both CI images (run 53287550434 on main)",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2027-01-02T11:19:43.578Z",
+      "reason": "quality gate approved"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2027-01-02T11:20:31.240Z",
+      "evidence": "deep review: three blind reviewers before 0.2.0 (50 findings, blind-review.md), result, security and design reviews after it, design judge on the bar size; published in v0.3.0",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2027-01-02T11:20:31.946Z",
+      "reason": "conformance approved, released as v0.3.0"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2027-01-02T11:21:22.936Z",
+      "evidence": "handoff.md written; durable decisions in the vault note projects/enye/overview.md (verified today) and a feedback memory on test coverage; no secrets or personal data",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2027-01-02T11:21:23.153Z",
+      "reason": "released as v0.3.0, verified, records complete"
     }
   ]
 }
