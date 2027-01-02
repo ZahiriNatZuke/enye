@@ -5,7 +5,23 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- In a field that completes what is being typed (the address bar of a browser, the Run box, the address bar of the
+  Explorer, a spreadsheet cell) the letter stayed next to the accent: "nñ" instead of "ñ". Those fields leave their
+  suggestion selected after the letter, and the backspace Enye sent only removed the suggestion. Enye now types the
+  letter once more, which replaces the suggestion if there is one, erases both copies and types the character.
+
+### Known limits
+
+- In a field that is already at its length limit when the letter is typed, the replacement now erases one character too
+  many, because the field refuses the extra copy of the letter.
+
 ### Changed
+
+- The self-test has a text box that really completes what is typed, so this case is checked on every change.
+- `scripts/gesture-test.ps1` does the gesture in real programs (a browser page, its address bar, consoles, the Run box,
+  the Explorer, the Start search, Notepad) and reads what ended up written.
 
 - The automatic checks now go through every page of the settings window on the latest Windows image too. They could
   not before because, from an elevated process, a recent WebView2 takes no browser arguments from the environment;

@@ -1,0 +1,9 @@
+<!doctype html><title>enye-gesture:</title><body style="margin:40px;font:16px sans-serif">
+<div id="box" contenteditable="true" style="border:1px solid #888;min-height:80px;padding:8px"></div>
+<input id="full" maxlength="4" value="JOS">
+<script>
+const full = location.hash === '#full';
+const box = full ? document.getElementById('full') : document.getElementById('box');
+const show = () => { document.title = 'enye-gesture:' + JSON.stringify(full ? box.value : box.textContent); };
+box.addEventListener('input', show); box.focus(); if (full) box.setSelectionRange(3, 3); show();
+</script>

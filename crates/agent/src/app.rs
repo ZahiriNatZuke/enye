@@ -195,11 +195,15 @@ pub fn send(outs: &[Out]) -> bool {
     let extended = |key: &Key| if key.extended { KEYEVENTF_EXTENDEDKEY } else { 0 };
     let mut batch: Vec<INPUT> = Vec::with_capacity(8);
     let mut complete = true;
-    for out in outs {
+    for (index, out) in outs.iter().enumerate() {
         match out {
             Out::Backspace => {
                 batch.push(key_input(VK_BACK, 0x0E, 0));
                 batch.push(key_input(VK_BACK, 0x0E, KEYEVENTF_KEYUP));
+                // Backspaces in a row travel together; the pause comes once, after the last one.
+                if outs.get(index + 1) == Some(&Out::Backspace) {
+                    continue;
+                }
                 complete &= flush(&mut batch);
                 // Some terminals drop a character that arrives glued to the backspace.
                 // SAFETY: plain sleep.

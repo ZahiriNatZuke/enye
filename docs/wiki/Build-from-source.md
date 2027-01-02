@@ -39,7 +39,7 @@ pwsh scripts\install.ps1 -Uninstall
 
 ## Testing the real thing
 
-The state machine is tested with a simulated keyboard (`cargo test`). Three more tools exercise the real programs:
+The state machine is tested with a simulated keyboard (`cargo test`). Four more tools exercise the real programs:
 
 - `enye.exe --selftest space` (or `arrows`) opens a small text box, types into it through the real keyboard hook and
   checks the result. It takes the keyboard focus for a few seconds and refuses to run while another Enye is active.
@@ -47,6 +47,9 @@ The state machine is tested with a simulated keyboard (`cargo test`). Three more
 - `node scripts/ui-check.mjs target\release\enye-settings.exe <folder>` opens the settings window on a throwaway
   settings folder, drives every page through the debugging port of WebView2 and leaves screenshots in `<folder>`
   (light, dark, contrast theme and narrow window). `scripts/shots.mjs` retakes the screenshots of the README.
+- `scripts\gesture-test.ps1` does the gesture against the running Enye in real programs it opens itself (a browser
+  page and its address bar, consoles, the Run box, the Explorer, the Start search, Notepad) and reads what ended up
+  written. Its header lists the cases.
 
 ## Releasing
 

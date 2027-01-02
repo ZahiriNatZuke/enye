@@ -11,6 +11,7 @@ use crate::win::*;
 const N: u32 = 0x4E;
 const E: u32 = 0x45;
 const X: u32 = 0x58;
+const U: u32 = 0x55;
 const UNASSIGNED_KEY: u32 = 0xE8;
 const WATCHDOG_SECS: u64 = 30;
 
@@ -108,6 +109,38 @@ impl Test {
         let got = self.text();
         self.check(name, got == wanted, format!("text {got:?}, expected {wanted:?}"));
         self.clear();
+    }
+}
+
+/// Makes the test box complete file system paths the way the Run box and the address bar of the
+/// Explorer do: the rest of the name appears selected after what was typed. Returns false where
+/// Windows cannot do it. The libraries are loaded here, from System32, so the resident agent never
+/// carries them.
+fn complete_paths(edit: HWND) -> bool {
+    const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
+    const COINIT_APARTMENTTHREADED: u32 = 0x2;
+    const SHACF_FILESYSTEM: u32 = 0x1;
+    const SHACF_AUTOSUGGEST_FORCE_OFF: u32 = 0x2000_0000;
+    const SHACF_AUTOAPPEND_FORCE_ON: u32 = 0x4000_0000;
+    type CoInitializeEx = unsafe extern "system" fn(*const std::ffi::c_void, u32) -> i32;
+    type ShAutoComplete = unsafe extern "system" fn(HWND, u32) -> i32;
+    // SAFETY: both functions are looked up by their documented names in system libraries and called
+    // with their documented signatures; a missing one ends the attempt.
+    unsafe {
+        let ole = LoadLibraryExW(wide("ole32.dll").as_ptr(), 0, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        let shell = LoadLibraryExW(wide("shlwapi.dll").as_ptr(), 0, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if ole == 0 || shell == 0 {
+            return false;
+        }
+        let init = GetProcAddress(ole, c"CoInitializeEx".as_ptr().cast());
+        let complete = GetProcAddress(shell, c"SHAutoComplete".as_ptr().cast());
+        if init.is_null() || complete.is_null() {
+            return false;
+        }
+        let init: CoInitializeEx = std::mem::transmute(init);
+        let complete: ShAutoComplete = std::mem::transmute(complete);
+        init(std::ptr::null(), COINIT_APARTMENTTHREADED) >= 0
+            && complete(edit, SHACF_FILESYSTEM | SHACF_AUTOAPPEND_FORCE_ON | SHACF_AUTOSUGGEST_FORCE_OFF) >= 0
     }
 }
 
@@ -313,6 +346,32 @@ pub fn run(mode: Option<&str>) -> i32 {
         t.key(trigger, false);
         t.key(N, false);
         t.expect_text("another key inserts the selection first", "ñx");
+
+        // A box that completes what is typed leaves its suggestion selected after the letter: here
+        // `C:\u` becomes `C:\users` with `sers` selected. A lone backspace would only remove `sers`.
+        if complete_paths(edit) {
+            const EM_SETSEL: u32 = 0x00B1;
+            // SAFETY: our own window.
+            unsafe {
+                SetWindowTextW(edit, wide("C:\\").as_ptr());
+                PostMessageW(edit, EM_SETSEL, 3, 3);
+            }
+            pump(80);
+            t.key(U, true);
+            t.key(trigger, true);
+            pump(700);
+            let offered = t.text();
+            t.key(trigger, false);
+            t.key(U, false);
+            if offered.chars().count() > 4 {
+                t.expect_text("a box that completes what is typed gets one character", "C:\\ú");
+            } else {
+                println!("SKIP  the text box did not complete the path: it read {offered:?}");
+                t.clear();
+            }
+        } else {
+            println!("SKIP  this Windows could not make the text box complete paths");
+        }
 
         // The settings window saves the file and posts this same message.
         let emptied = r#"{"trigger":"arrows","inputDelayMs":150,"sets":[],"sortByUsage":false,"gameMode":false}"#;
