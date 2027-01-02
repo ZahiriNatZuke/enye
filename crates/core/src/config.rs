@@ -278,7 +278,16 @@ pub const PORTABLE_MARKER: &str = "portable";
 pub const PORTABLE_DATA_DIR: &str = "data";
 
 fn exe_dir() -> Option<PathBuf> {
-    std::env::current_exe().ok()?.parent().map(Path::to_path_buf)
+    let program = std::env::current_exe().ok()?;
+    // With more rights than the desktop, the real path, with links resolved: it is the one that
+    // was checked, and a junction on the way could be pointed elsewhere.
+    #[cfg(windows)]
+    let program = if crate::token::boundary() {
+        crate::sys::plain_path(std::fs::canonicalize(&program).ok()?)
+    } else {
+        program
+    };
+    program.parent().map(Path::to_path_buf)
 }
 
 /// Where the settings live, in order: an explicit override, the `data` folder next to the

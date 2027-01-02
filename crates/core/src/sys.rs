@@ -195,7 +195,8 @@ pub fn known_games() -> HashSet<String> {
     games
 }
 
-fn process_path(pid: u32) -> String {
+/// Full path of the program of a process, or an empty string.
+pub fn process_path(pid: u32) -> String {
     // SAFETY: the process handle is opened with the minimum right and always closed.
     unsafe {
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -375,15 +376,36 @@ pub fn windows_dir() -> String {
     String::from_utf16_lossy(&buffer[..len]).trim_end_matches('\\').to_string()
 }
 
-/// Whether the window of the running agent refuses a message from this process because its
-/// program has more rights. Windows decides that from the two programs themselves, so a program
-/// without those rights cannot arrange it for a window of its own.
-pub fn agent_refuses_messages() -> bool {
-    const ERROR_ACCESS_DENIED: u32 = 5;
-    // SAFETY: plain values; the class name is NUL-terminated. The message is one no Enye handles.
-    unsafe {
+/// The window of the running agent and the process it belongs to, found in one look so that both
+/// are of the same program; zeros if no agent runs.
+pub fn agent_window() -> (isize, u32) {
+    let mut pid = 0u32;
+    // SAFETY: the class name is NUL-terminated; a window that is not there leaves `pid` at 0.
+    let hwnd = unsafe {
         let hwnd = FindWindowW(wide(AGENT_WINDOW_CLASS).as_ptr(), std::ptr::null());
-        hwnd != 0 && PostMessageW(hwnd, crate::MSG_NOTHING, 0, 0) == 0 && GetLastError() == ERROR_ACCESS_DENIED
+        if hwnd != 0 {
+            GetWindowThreadProcessId(hwnd, &mut pid);
+        }
+        hwnd
+    };
+    (hwnd, pid)
+}
+
+/// Whether a window refuses a message from this process because its program has more rights.
+/// Windows decides that from the two programs themselves, so a program without those rights
+/// cannot arrange it for a window of its own.
+pub fn window_refuses_messages(hwnd: isize) -> bool {
+    const ERROR_ACCESS_DENIED: u32 = 5;
+    // SAFETY: plain values. The message is one no Enye handles.
+    unsafe { hwnd != 0 && PostMessageW(hwnd, crate::MSG_NOTHING, 0, 0) == 0 && GetLastError() == ERROR_ACCESS_DENIED }
+}
+
+/// A path as other programs expect it: `C:\...` and not the `\\?\C:\...` that resolving links gives.
+pub fn plain_path(path: std::path::PathBuf) -> std::path::PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(plain) if plain.as_bytes().get(1) == Some(&b':') => std::path::PathBuf::from(plain),
+        _ => path.clone(),
     }
 }
 

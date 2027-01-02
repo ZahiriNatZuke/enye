@@ -431,11 +431,13 @@ pub fn process_elevated(pid: u32) -> Option<bool> {
 /// Windows: the token of that process when it can be read, and otherwise whether its window
 /// refuses a message from here, which only a program with more rights than this one does.
 pub fn agent_elevated() -> Option<bool> {
-    let pid = crate::sys::agent_pid();
-    if pid == 0 {
-        return None;
-    }
-    Some(process_elevated(pid).unwrap_or_else(crate::sys::agent_refuses_messages))
+    let (hwnd, pid) = crate::sys::agent_window();
+    (pid != 0).then(|| window_elevated(hwnd, pid))
+}
+
+/// The same for a window and the process it belongs to, as one look found them.
+pub fn window_elevated(hwnd: isize, pid: u32) -> bool {
+    process_elevated(pid).unwrap_or_else(|| crate::sys::window_refuses_messages(hwnd))
 }
 
 /// The Program Files folders, as the computer records them where only an administrator can write,
@@ -531,6 +533,12 @@ pub enum Unprotected {
 /// Whether a program file is where it may run with a boundary: below a Program Files folder, by
 /// its real path, with the file and every folder up to that root changeable by administrators only.
 pub fn protected(program: &Path) -> Result<(), Unprotected> {
+    // Said from the text alone, before anything is opened: a path on another computer, or on a
+    // drive that is not a disk of this one, is never looked at with these rights.
+    let text = crate::sys::plain_path(program.to_path_buf()).to_string_lossy().into_owned();
+    if !crate::sys::on_fixed_drive(&text) {
+        return Err(Unprotected::Elsewhere);
+    }
     let real = std::fs::canonicalize(program)
         .map_err(|_| Unprotected::Unknown)?
         .display()
@@ -764,6 +772,18 @@ mod tests {
         );
         assert_eq!(protected(&scratch.join("missing.exe")), Err(Unprotected::Unknown));
         std::fs::remove_dir_all(&scratch).unwrap();
+    }
+
+    #[test]
+    fn a_path_on_another_computer_is_refused_without_opening_it() {
+        for path in [
+            r"\\server\share\enye.exe",
+            r"\\?\UNC\server\share\enye.exe",
+            "enye.exe",
+            r"\\.\pipe\x",
+        ] {
+            assert!(matches!(protected(Path::new(path)), Err(Unprotected::Elsewhere)), "{path}");
+        }
     }
 
     #[test]

@@ -29,6 +29,7 @@ jobs:
     outputs:
       zip: ${{ steps.pack.outputs.zip }}
       sha256: ${{ steps.pack.outputs.sha256 }}
+      installer_sha256: ${{ steps.pack.outputs.installer_sha256 }}
     steps:
       - name: Check out the repository with its history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,15 +92,22 @@ jobs:
           New-Item -ItemType Directory -Force $out | Out-Null
           Compress-Archive -Path $stage -DestinationPath (Join-Path $out $zip)
           $hash = (Get-FileHash (Join-Path $out $zip) -Algorithm SHA256).Hash.ToLower()
+          # The installer for all users travels with the release, signed like the zip: it runs elevated.
+          Copy-Item scripts\install.ps1 (Join-Path $out 'install.ps1')
+          $installerHash = (Get-FileHash (Join-Path $out 'install.ps1') -Algorithm SHA256).Hash.ToLower()
           "zip=$zip" >> $env:GITHUB_OUTPUT
           "sha256=$hash" >> $env:GITHUB_OUTPUT
+          "installer_sha256=$installerHash" >> $env:GITHUB_OUTPUT
           "$hash  $zip"
+          "$installerHash  install.ps1"
 
-      - name: Upload the zip
+      - name: Upload the zip and the installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: portable
-          path: ${{ runner.temp }}/out/*.zip
+          path: |
+            ${{ runner.temp }}/out/*.zip
+            ${{ runner.temp }}/out/install.ps1
           if-no-files-found: error
           retention-days: 7
 
@@ -122,18 +130,22 @@ jobs:
           name: portable
           path: out
 
-      - name: The zip is the one the build job produced
+      - name: The zip and the installer are the ones the build job produced
         env:
           ZIP: ${{ needs.build.outputs.zip }}
           SHA256: ${{ needs.build.outputs.sha256 }}
+          INSTALLER_SHA256: ${{ needs.build.outputs.installer_sha256 }}
         run: |
           set -euo pipefail
           echo "$SHA256  out/$ZIP" | sha256sum --check --strict -
+          echo "$INSTALLER_SHA256  out/install.ps1" | sha256sum --check --strict -
 
-      - name: Sign a build provenance attestation for the zip
+      - name: Sign a build provenance attestation for the zip and the installer
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: out/${{ needs.build.outputs.zip }}
+          subject-path: |
+            out/${{ needs.build.outputs.zip }}
+            out/install.ps1
 
   # Without any signing identity: checks the attestation as a user would and writes the release files.
   # It only runs scripts of this repository, which have no dependencies.
@@ -156,22 +168,29 @@ jobs:
           name: portable
           path: ${{ runner.temp }}/release-out
 
-      - name: Verify the zip and its attestation (this repository, this workflow, this tag)
+      - name: Verify the zip, the installer and their attestations (this repository, this workflow, this tag)
         env:
           GH_TOKEN: ${{ github.token }}
           ZIP: ${{ needs.build.outputs.zip }}
           SHA256: ${{ needs.build.outputs.sha256 }}
+          INSTALLER_SHA256: ${{ needs.build.outputs.installer_sha256 }}
           REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          # The installer that was signed is, byte for byte, the one in the repository at this tag:
+          # the build job ran other people's code before copying it.
+          cmp "$RUNNER_TEMP/release-out/install.ps1" scripts/install.ps1
           cd "$RUNNER_TEMP/release-out"
           echo "$SHA256  $ZIP" | sha256sum --check --strict -
-          gh attestation verify "$ZIP" \
-            --repo "$REPO" \
-            --signer-workflow "$REPO/.github/workflows/release.yml" \
-            --source-ref "refs/tags/$TAG" \
-            --deny-self-hosted-runners
+          echo "$INSTALLER_SHA256  install.ps1" | sha256sum --check --strict -
+          for file in "$ZIP" install.ps1; do
+            gh attestation verify "$file" \
+              --repo "$REPO" \
+              --signer-workflow "$REPO/.github/workflows/release.yml" \
+              --source-ref "refs/tags/$TAG" \
+              --deny-self-hosted-runners
+          done
 
       - name: Write SHA256SUMS and the notes
         env:
@@ -181,7 +200,7 @@ jobs:
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/release-out"
-          (cd "$out" && sha256sum "$ZIP" > SHA256SUMS)
+          (cd "$out" && sha256sum "$ZIP" install.ps1 > SHA256SUMS)
           node scripts/release-notes.mjs "${TAG#v}" "$REPO" "$ZIP" > "$out/RELEASE_NOTES.md"
 
       - name: Upload the release files

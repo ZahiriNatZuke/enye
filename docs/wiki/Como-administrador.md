@@ -58,25 +58,57 @@ cierra. `enye.exe --check-folder` te dice si una copia cumple.
 
 ## Instalarlo en Archivos de programa
 
-Pulsa **Win+R**, escribe `powershell -NoProfile` y pulsa **Ctrl+Mayús+Intro** para abrirlo como administrador. Con
-`-NoProfile` ese PowerShell no carga tu perfil, que es un fichero que cualquier programa tuyo puede cambiar. Pega
-esto. Baja el zip y el instalador directamente a una carpeta protegida, donde ningún otro programa puede cambiarlos
-ni leerlos antes que tú, y solo entonces comprueba el zip e instala:
+Antes, lo que esta receta puede y no puede hacer. Si en tu sesión ya corre un programa malicioso, ninguna receta
+vuelve seguro el momento de pedir permisos de administrador: ese programa puede cambiar lo que copias, lo que pegas o
+lo que descargas. Eso no lo arregla Enye ni ningún otro programa. Lo que sigue evita que la instalación misma sea la
+puerta: nada del usuario corre antes de limpiar el entorno, todo se baja directamente a una carpeta protegida y lo
+que se ejecuta va firmado.
+
+**1. Abre un símbolo del sistema como administrador.** Pulsa **Win+R**, escribe `C:\Windows\System32\cmd.exe /d` y
+pulsa **Ctrl+Mayús+Intro**. La ruta completa y `/d` hacen que no arranque nada configurado en tu usuario. Es `cmd` y
+no PowerShell porque un PowerShell abierto a mano carga módulos de tu carpeta de Documentos, que cualquier programa
+puede escribir, antes de que puedas teclear nada.
+
+**2. Baja los ficheros a una carpeta protegida.** Pega esto:
+
+```bat
+set COR_ENABLE_PROFILING=
+set COR_PROFILER=
+set COR_PROFILER_PATH=
+set "PSModulePath=C:\Windows\System32\WindowsPowerShell\v1.0\Modules"
+set "V=0.3.0"
+set "D=C:\Program Files\Enye-download"
+mkdir "%D%"
+C:\Windows\System32\curl.exe -fsSL -o "%D%\Enye.zip" https://github.com/ZahiriNatZuke/enye/releases/download/v%V%/Enye-%V%-portable-x64.zip
+C:\Windows\System32\curl.exe -fsSL -o "%D%\install.ps1" https://github.com/ZahiriNatZuke/enye/releases/download/v%V%/install.ps1
+C:\Windows\System32\curl.exe -fsSL -o "%D%\SHA256SUMS" https://github.com/ZahiriNatZuke/enye/releases/download/v%V%/SHA256SUMS
+C:\Windows\System32\icacls.exe "%D%" /setowner *S-1-5-32-544 /T /Q
+```
+
+Las tres primeras líneas quitan variables que harían cargar código ajeno en PowerShell. La carpeta está dentro de
+Archivos de programa: los demás programas pueden leerla, pero no cambiar nada en ella.
+
+**3. Comprueba la firma.** En una ventana de terminal **normal**, no en la de administrador (la herramienta de
+GitHub toma su configuración de tu carpeta de usuario), con la [CLI de GitHub](https://cli.github.com) con sesión
+iniciada:
 
 ```powershell
-$ErrorActionPreference = 'Stop'
-$env:PSModulePath = $PSHOME + '\Modules'
-$version = '0.3.0'
-$stage = [Environment]::GetFolderPath('ProgramFiles') + '\Enye-download'
-New-Item -ItemType Directory -Path $stage | Out-Null
-$release = "https://github.com/ZahiriNatZuke/enye/releases/download/v$version"
-Invoke-WebRequest "$release/Enye-$version-portable-x64.zip" -OutFile "$stage\Enye.zip"
-Invoke-WebRequest "$release/SHA256SUMS" -OutFile "$stage\SHA256SUMS"
-Invoke-WebRequest "https://raw.githubusercontent.com/ZahiriNatZuke/enye/v$version/scripts/install.ps1" -OutFile "$stage\install.ps1"
-icacls $stage /setowner '*S-1-5-32-544' /T /Q | Out-Null
-$sum = (Get-Content "$stage\SHA256SUMS" | Select-Object -First 1).Split(' ')[0]
-powershell -NoProfile -ExecutionPolicy Bypass -File "$stage\install.ps1" -AllUsers -Zip "$stage\Enye.zip" -Sha256 $sum
-Remove-Item $stage -Recurse
+gh attestation verify "C:\Program Files\Enye-download\Enye.zip" --repo ZahiriNatZuke/enye
+gh attestation verify "C:\Program Files\Enye-download\install.ps1" --repo ZahiriNatZuke/enye
+```
+
+Las dos deben terminar en «Verification succeeded». Dice que el zip y el instalador salieron del flujo de
+publicación de este repositorio, y no depende de por dónde llegaron. Sin la CLI, puedes leer el instalador con
+`notepad "C:\Program Files\Enye-download\install.ps1"`; la lista `SHA256SUMS` sola protege de una descarga dañada,
+no de alguien que manipule tu conexión, porque llega por el mismo camino. Más detalle en
+[Verificar una descarga](Verificar-una-descarga).
+
+**4. Instala.** De vuelta en la ventana de administrador:
+
+```bat
+for /f %H in ('C:\Windows\System32\findstr.exe /c:"portable-x64.zip" "%D%\SHA256SUMS"') do set "SUM=%H"
+C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%D%\install.ps1" -AllUsers -Zip "%D%\Enye.zip" -Sha256 %SUM% -LogonTask
+rmdir /s /q "%D%"
 ```
 
 Qué hace el instalador: solo acepta un zip que ya esté en una carpeta de Archivos de programa que nadie más que un
@@ -85,11 +117,11 @@ entonces lo descomprime y deja los dos programas en `C:\Program Files\Enye`, con
 todos los usuarios. No ejecuta nada de la descarga, no toca ningún perfil de usuario, no guarda la versión anterior y
 no arranca Enye. Si algo falla a medias, lo que había se queda como estaba.
 
-Si quieres la comprobación fuerte, antes de la línea que instala verifica la firma del zip como explica
-[Verificar una descarga](Verificar-una-descarga). El instalador es un fichero de texto: puedes leerlo antes de
-ejecutarlo con `notepad "$stage\install.ps1"`.
+`-LogonTask` añade una tarea programada que abre Enye como administrador, sin aviso, cuando inicias sesión. Quítalo
+de la línea si prefieres abrirlo a mano.
 
-Para actualizar, repite los mismos pasos con la versión nueva.
+Si Windows no está en `C:`, cambia `C:\Windows` y `C:\Program Files` por los tuyos. Para actualizar, repite los
+mismos pasos con la versión nueva.
 
 Si ya tenías Enye instalado solo para ti (en tu carpeta de usuario), quítalo: su entrada del menú Inicio se llama
 igual y apunta a una copia que cualquier programa puede cambiar. Sal de Enye, apaga **Iniciar con Windows** y borra
@@ -98,37 +130,20 @@ su carpeta, como explica [Instalación](Instalación).
 ## Abrirlo
 
 - **A mano:** en el menú Inicio, clic derecho sobre Enye → **Ejecutar como administrador**.
-- **Al iniciar sesión:** una tarea programada que lo abre con los permisos más altos, sin aviso. En el mismo
-  PowerShell de administrador:
-
-```powershell
-$exe = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Enye\enye.exe'
-$me = "$env:USERDOMAIN\$env:USERNAME"
-Register-ScheduledTask -TaskName 'Enye (administrator)' `
-  -Action (New-ScheduledTaskAction -Execute $exe) `
-  -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $me) `
-  -Principal (New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Highest) `
-  -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero))
-```
-
-  Apaga **General → Iniciar con Windows** en la configuración: ese interruptor abre Enye sin permisos de
-  administrador, y tendrías dos arranques.
+- **Al iniciar sesión:** con la tarea que añade `-LogonTask`. Apaga **General → Iniciar con Windows** en la
+  configuración: ese interruptor abre Enye sin permisos de administrador, y tendrías dos arranques.
 
 Si abres Enye como administrador mientras hay otro Enye en marcha sin esos permisos, te lo dice y te pregunta si lo
 cierra para ocupar su lugar. Nunca se cierra en silencio dejándote creer que el modo administrador está activo.
 
 ## Quitarlo
 
-En un PowerShell de administrador abierto igual que antes:
+Sal de Enye y, en un símbolo del sistema de administrador abierto como antes:
 
-```powershell
-$env:PSModulePath = $PSHOME + '\Modules'
-Unregister-ScheduledTask -TaskName 'Enye (administrator)' -Confirm:$false
-$stage = [Environment]::GetFolderPath('ProgramFiles') + '\Enye-download'
-New-Item -ItemType Directory -Path $stage | Out-Null
-Invoke-WebRequest 'https://raw.githubusercontent.com/ZahiriNatZuke/enye/v0.3.0/scripts/install.ps1' -OutFile "$stage\install.ps1"
-powershell -NoProfile -ExecutionPolicy Bypass -File "$stage\install.ps1" -AllUsers -Uninstall
-Remove-Item $stage -Recurse
+```bat
+C:\Windows\System32\schtasks.exe /Delete /TN "Enye (administrator)" /F
+rmdir /s /q "C:\Program Files\Enye"
+del "C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Enye.lnk"
 ```
 
 La configuración de cada usuario se queda en su perfil (`%APPDATA%\Enye`).
