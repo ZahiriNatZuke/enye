@@ -39,8 +39,6 @@ extern "system" {
     fn RegGetValueW(key: Handle, sub: *const u16, value: *const u16, flags: u32, kind: *mut u32, data: *mut c_void, len: *mut u32) -> i32;
     fn RegSetKeyValueW(key: Handle, sub: *const u16, value: *const u16, kind: u32, data: *const c_void, len: u32) -> i32;
     fn RegDeleteKeyValueW(key: Handle, sub: *const u16, value: *const u16) -> i32;
-    fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> i32;
-    fn GetTokenInformation(token: Handle, class: u32, info: *mut c_void, len: u32, needed: *mut u32) -> i32;
 }
 
 #[link(name = "user32")]
@@ -76,7 +74,7 @@ extern "system" {
     fn GetUserDefaultUILanguage() -> u16;
     fn GetDriveTypeW(root: *const u16) -> u32;
     fn CreateMutexW(attributes: *const c_void, owner: i32, name: *const u16) -> Handle;
-    fn GetCurrentProcess() -> Handle;
+    fn SetDefaultDllDirectories(flags: u32) -> i32;
     fn GetLastError() -> u32;
 }
 
@@ -337,40 +335,32 @@ pub fn show_settings_window(tag: u64) -> bool {
     }
 }
 
-/// This process got administrator rights through the elevation prompt ("Run as administrator").
-/// False for a normal process and for an administrator on a computer with that prompt turned off.
-///
-/// Enye does not run like that: its programs and its settings live in folders any program of the
-/// user can write to, so an elevated Enye would start whatever was put there, and write wherever
-/// those folders were pointed, with rights that program does not have.
-pub fn elevated_by_prompt() -> bool {
-    const TOKEN_QUERY: u32 = 0x0008;
-    const TOKEN_ELEVATION_TYPE: u32 = 18;
-    const ELEVATION_TYPE_FULL: u32 = 2;
-    let mut token: Handle = 0;
-    let (mut kind, mut needed) = (0u32, 0u32);
-    // SAFETY: the token handle is closed; the out value is 4 bytes and its size is passed.
-    unsafe {
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
-            return false;
-        }
-        let ok = GetTokenInformation(token, TOKEN_ELEVATION_TYPE, (&mut kind as *mut u32).cast(), 4, &mut needed);
-        CloseHandle(token);
-        ok != 0 && kind == ELEVATION_TYPE_FULL
-    }
+/// From here on, a library asked for by name alone is looked for in the Windows system folder and
+/// nowhere else: not next to the program, not in the current folder, not along the path. The
+/// libraries the program is linked against are already loaded that way (a linker option); this
+/// covers the ones that a dependency loads later by name. Called first thing in `main`.
+pub fn load_libraries_from_the_system_only() {
+    const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0800;
+    // SAFETY: plain call that changes how this process looks for libraries.
+    unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
 }
 
-/// Says, in a window, that Enye does not run as administrator. For a program that was started so
-/// and is about to end.
-pub fn say_not_as_administrator() {
+/// Shows a message in a window, in Spanish or English as Windows is set. For a program that has
+/// no window of its own to say it in.
+pub fn say(spanish: &str, english: &str) {
     const MB_ICONERROR: u32 = 0x10;
-    let text = if ui_language_is_spanish() {
-        "Enye no se ejecuta como administrador.\n\nÁbrelo de la forma normal, sin «Ejecutar como administrador». No necesita esos permisos, y con ellos cualquier programa que pueda escribir en su carpeta los tendría también."
-    } else {
-        "Enye does not run as administrator.\n\nOpen it the normal way, without \"Run as administrator\". It does not need those rights, and with them any program able to write to its folder would have them too."
-    };
+    let text = if ui_language_is_spanish() { spanish } else { english };
     // SAFETY: NUL-terminated strings.
     unsafe { MessageBoxW(0, wide(text).as_ptr(), wide("Enye").as_ptr(), MB_ICONERROR) };
+}
+
+/// Asks a yes-or-no question in a window, in Spanish or English as Windows is set.
+pub fn ask(spanish: &str, english: &str) -> bool {
+    const MB_YESNO_QUESTION: u32 = 0x04 | 0x20;
+    const IDYES: i32 = 6;
+    let text = if ui_language_is_spanish() { spanish } else { english };
+    // SAFETY: NUL-terminated strings.
+    unsafe { MessageBoxW(0, wide(text).as_ptr(), wide("Enye").as_ptr(), MB_YESNO_QUESTION) == IDYES }
 }
 
 /// Process id of the running agent, or 0.

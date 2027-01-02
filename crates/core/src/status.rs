@@ -47,6 +47,8 @@ pub struct Status {
     pub tray_icon: bool,
     /// The keyboard hook is installed right now.
     pub listening: bool,
+    /// It runs as administrator: it works inside elevated windows and writes nothing to disk.
+    pub elevated: bool,
     /// The last program in which Enye did not listen, and why. File name only.
     pub held: Option<(Held, String)>,
     /// What has happened since Enye started. Counts only: nothing of what was typed.
@@ -93,6 +95,7 @@ impl Status {
             (self.enabled, 'e'),
             (self.tray_icon, 't'),
             (self.listening, 'l'),
+            (self.elevated, 'a'),
         ]
         .iter()
         .filter(|(on, _)| *on)
@@ -137,6 +140,7 @@ pub fn read(title: Option<&str>) -> Agent {
         enabled: flags.contains('e'),
         tray_icon: flags.contains('t'),
         listening: flags.contains('l'),
+        elevated: flags.contains('a'),
         held,
         counts,
     })
@@ -153,6 +157,7 @@ mod tests {
             enabled: true,
             tray_icon: false,
             listening: false,
+            elevated: true,
             held: Some((Held::WindowsGame, "Some Game.exe".to_string())),
             counts: Counts {
                 triggers: 12,

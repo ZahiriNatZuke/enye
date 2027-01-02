@@ -16,10 +16,11 @@ use std::time::Instant;
 
 use enye_core::config::{self, Config, Language};
 use enye_core::game::{self, Verdict};
-use enye_core::keys::{VK_BACK, VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT};
+use enye_core::keys::{Physical, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT};
 use enye_core::machine::{Action, Key, KeyEvent, Machine, Mods, Out, Settings, Source};
 use enye_core::status::{Counts, Held, Status};
 use enye_core::sys::{self, wide};
+use enye_core::token;
 use enye_core::usage::{Usage, USAGE_FILE};
 use enye_core::{tables, AGENT_WINDOW_CLASS, CMD_OPEN_SETTINGS, CMD_PAUSE, CMD_PUBLISH, CMD_RESUME, MSG_COMMAND, MSG_RELOAD};
 
@@ -60,6 +61,19 @@ static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 static TRAY_ICON: AtomicIsize = AtomicIsize::new(0);
 /// The icon is in the notification area right now.
 static TRAY_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// A start of the settings window is in progress.
+static OPENING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The counters file should be gone (the option is off) and could not be removed at start-up.
+static REMOVE_USAGE_LATER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Groups of keys not sent because the window in front was no longer the gesture's.
+static HELD_BACK: AtomicU32 = AtomicU32::new(0);
+/// A restricted Enye closes a bar left open this long: it can only learn that a key was released
+/// by seeing it, and a release it missed would keep the bar there.
+const RESTRICTED_BAR_MS: u64 = 15_000;
+/// And forgets the keys it believes held after the keyboard says nothing for this long.
+const RESTRICTED_QUIET_MS: u64 = 10_000;
+/// When the last key of the keyboard was seen (restricted only).
+static LAST_KEY_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// A configuration read on another thread, waiting for the window procedure to take it. The
 /// message that announces it carries nothing: a pointer in a message could be forged by any
 /// program of the same user.
@@ -71,6 +85,33 @@ static RELOAD_AGAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 static WATCH_TICKS: AtomicU32 = AtomicU32::new(0);
 /// Skips the system caret, so the self-test can exercise the accessibility path on a plain text box.
 static ACCESSIBLE_CARET_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Delivers a key as the keyboard would, without going through Windows. It exists for the
+/// restricted self-test only: every key a test can send through Windows is an injected one, which
+/// a restricted Enye ignores, so the gesture itself could not be exercised otherwise. The
+/// self-test does not run where this would matter (with more rights than the desktop).
+/// Returns whether Enye kept the key from the program in front.
+pub fn feed_key(vk: u32, down: bool) -> bool {
+    let info = KBDLLHOOKSTRUCT {
+        vkCode: vk,
+        scanCode: 0,
+        flags: 0,
+        time: now() as u32,
+        dwExtraInfo: 0,
+    };
+    PHYSICAL.with(|keys| keys.borrow_mut().event(vk, down, false));
+    handle_key(&info, down)
+}
+
+/// What has happened since start (self-test).
+pub fn counts() -> Counts {
+    with_app(|app| app.counts).unwrap_or_default()
+}
+
+/// The characters of a key as the bar would offer them (self-test).
+pub fn chars_of(vk: u32) -> Vec<String> {
+    with_app(|app| tables::chars_for(&app.cfg, vk)).unwrap_or_default()
+}
 
 pub fn accessible_caret_only(on: bool) {
     ACCESSIBLE_CARET_ONLY.store(on, Ordering::Relaxed);
@@ -110,6 +151,10 @@ pub fn hook_times() -> HookTimes {
 struct App {
     hook: HANDLE,
     event_hook: HANDLE,
+    /// Tells when another desktop takes the screen.
+    desktop_hook: HANDLE,
+    /// When the bar on screen was opened.
+    bar_opened_at: u64,
     dir: PathBuf,
     cfg: Config,
     keys: Vec<u32>,
@@ -152,6 +197,22 @@ struct App {
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+    /// The keys held, as seen on the keyboard itself. Only a restricted Enye uses it.
+    static PHYSICAL: RefCell<Physical> = const { RefCell::new(Physical::new()) };
+}
+
+/// Whether a key is held. A restricted Enye answers from the keys it saw come from the keyboard:
+/// what Windows reports follows the keys that programs inject too.
+fn held(vk: u32) -> bool {
+    if config::restricted() {
+        PHYSICAL.with(|keys| keys.borrow().is_down(vk))
+    } else {
+        key_down(vk)
+    }
+}
+
+fn forget_held_keys() {
+    PHYSICAL.with(|keys| keys.borrow_mut().clear());
 }
 
 fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
@@ -201,10 +262,11 @@ fn spanish(cfg: &Config) -> bool {
 
 fn mods() -> Mods {
     Mods {
-        shift: key_down(VK_SHIFT),
+        shift: held(VK_SHIFT),
+        // Caps Lock is always asked of Windows: forging it can only change the case of a letter.
         // SAFETY: plain query; the low bit is the toggle state.
         caps: unsafe { GetKeyState(VK_CAPITAL as i32) & 1 != 0 },
-        blocking: key_down(VK_CONTROL) || key_down(VK_MENU) || key_down(VK_LWIN) || key_down(VK_RWIN),
+        blocking: held(VK_CONTROL) || held(VK_MENU) || held(VK_LWIN) || held(VK_RWIN),
     }
 }
 
@@ -244,11 +306,40 @@ fn flush(batch: &mut Vec<INPUT>) -> bool {
     complete
 }
 
-/// Sends keys to the focused window. Returns false if Windows rejected any of them.
-pub fn send(outs: &[Out]) -> bool {
+/// Whether the window in front is still the one the gesture belongs to. The Start menu handing
+/// the keyboard to its search panel counts as the same place.
+fn same_place(place: HWND) -> bool {
+    // SAFETY: plain query.
+    let front = unsafe { GetForegroundWindow() };
+    if front == place && front != 0 {
+        return true;
+    }
+    if place == 0 {
+        // The window of the gesture was never known. A restricted Enye sends nothing then.
+        return !config::restricted();
+    }
+    if front == 0 {
+        return false;
+    }
+    // Two different windows: the same place only if one is Start and the other its search. Naming
+    // them opens their processes, which is paid only here, when the windows differ.
+    if start_surface(&sys::window_exe_path(front)) && start_surface(&sys::window_exe_path(place)) {
+        with_app(|app| {
+            app.gesture_window = front;
+            app.armed_window = front;
+        });
+        return true;
+    }
+    false
+}
+
+/// Sends keys to the window of the gesture. Before each group (the filler, the backspaces, the
+/// text, a key sent again) the window in front is looked at: if it is no longer `place`, that
+/// group and the rest are not sent. Whatever Enye types lands where the person was typing, or
+/// nowhere. Returns false if something was held back or Windows rejected it.
+pub fn send(outs: &[Out], place: HWND) -> bool {
     let extended = |key: &Key| if key.extended { KEYEVENTF_EXTENDEDKEY } else { 0 };
     let mut batch: Vec<INPUT> = Vec::with_capacity(8);
-    let mut complete = true;
     for (index, out) in outs.iter().enumerate() {
         match out {
             Out::Backspace => {
@@ -258,10 +349,6 @@ pub fn send(outs: &[Out]) -> bool {
                 if outs.get(index + 1) == Some(&Out::Backspace) {
                     continue;
                 }
-                complete &= flush(&mut batch);
-                // Some terminals drop a character that arrives glued to the backspace.
-                // SAFETY: plain sleep.
-                unsafe { Sleep(1) };
             }
             Out::Text(text) => {
                 for unit in text.encode_utf16() {
@@ -275,8 +362,25 @@ pub fn send(outs: &[Out]) -> bool {
                 batch.push(key_input(key.vk, key.scan, extended(key) | KEYEVENTF_KEYUP));
             }
         }
+        if !same_place(place) {
+            HELD_BACK.fetch_add(1, Ordering::Relaxed);
+            return false;
+        }
+        if !flush(&mut batch) {
+            return false;
+        }
+        if *out == Out::Backspace {
+            // Some terminals drop a character that arrives glued to the backspace.
+            // SAFETY: plain sleep.
+            unsafe { Sleep(1) };
+        }
     }
-    complete & flush(&mut batch)
+    true
+}
+
+/// How many times keys were held back because the window had changed (self-test).
+pub fn held_back() -> u32 {
+    HELD_BACK.load(Ordering::Relaxed)
 }
 
 fn run_actions(actions: Vec<Action>) {
@@ -284,7 +388,8 @@ fn run_actions(actions: Vec<Action>) {
     for action in actions {
         match action {
             Action::Inject(outs) => {
-                send(&outs);
+                let place = with_app(|app| app.gesture_window).unwrap_or(0);
+                send(&outs, place);
             }
             Action::Show { chars, selected } => {
                 let look = with_app(|app| {
@@ -292,6 +397,7 @@ fn run_actions(actions: Vec<Action>) {
                     app.gesture_window = unsafe { GetForegroundWindow() };
                     app.gesture_id = app.gesture_id.wrapping_add(1);
                     app.counts.bars = app.counts.bars.saturating_add(1);
+                    app.bar_opened_at = now();
                     let look = bar::Look {
                         position: app.cfg.position,
                         describe: app.cfg.show_description,
@@ -315,7 +421,8 @@ fn run_actions(actions: Vec<Action>) {
                         .filter(|front| *front != 0 && start_surface(&sys::window_exe_path(*front)))
                         .and_then(bar::window_rect);
                     bar::show(chars, selected, look, caret, avoid);
-                    if let Some((front, gesture)) = follow.filter(|_| !found) {
+                    // A restricted Enye asks nothing of another program: only the system caret.
+                    if let Some((front, gesture)) = follow.filter(|_| !found && !config::restricted()) {
                         caret::ask(gesture, front, hwnd, MSG_CARET);
                     }
                 }
@@ -412,7 +519,9 @@ fn handle_key(info: &KBDLLHOOKSTRUCT, down: bool) -> bool {
         let held = app.machine.held_letter();
         let step = app.machine.on_key(event, &source);
         if app.machine.held_letter().is_some_and(|letter| Some(letter) != held) {
+            // From here on this is the window the gesture belongs to, and the only one its keys go to.
             app.armed_window = front;
+            app.gesture_window = front;
         }
         Some(step)
     });
@@ -440,7 +549,15 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: usize, lparam: isize) -> 
             let message = wparam as u32;
             let down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
             let up = message == WM_KEYUP || message == WM_SYSKEYUP;
-            if down || up {
+            // A restricted Enye is driven by the keyboard alone: a key sent by a program passes
+            // untouched and changes nothing here, not even what is known about the keys held.
+            let restricted = config::restricted();
+            let injected = info.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED) != 0;
+            if (down || up) && !(restricted && injected) {
+                if restricted {
+                    PHYSICAL.with(|keys| keys.borrow_mut().event(info.vkCode, down, false));
+                    LAST_KEY_AT.store(now(), Ordering::Relaxed);
+                }
                 let waited = u64::from((now() as u32).wrapping_sub(info.time));
                 // A stamp from another clock gives nonsense; a real wait is never this long.
                 if waited < 60_000 {
@@ -486,7 +603,7 @@ fn on_timer() {
             usage: &app.usage,
             keys: &app.keys,
         };
-        app.machine.tick(mods(), &key_down, &source)
+        app.machine.tick(mods(), &held, &source)
     });
     run_actions(actions.unwrap_or_default());
 }
@@ -504,11 +621,17 @@ fn sync_hook() {
                     UnhookWindowsHookEx(app.hook);
                     app.hook = 0;
                 }
+                // Keys released from here on are not seen.
+                forget_held_keys();
                 return actions;
             }
             // A letter whose key-up never came would keep the machine armed for ever, and the hook
             // would never be put back.
-            let actions = app.machine.forget_released(&key_down);
+            if app.hook == 0 {
+                // The hook was away: what was held before it left may have been released since.
+                forget_held_keys();
+            }
+            let actions = app.machine.forget_released(&held);
             // Reinstalling while idle also recovers from a silent removal by Windows.
             if app.hook == 0 || app.machine.idle() {
                 if app.hook != 0 {
@@ -538,6 +661,7 @@ fn publish() {
             enabled: app.cfg.enabled,
             tray_icon: TRAY_SHOWN.load(Ordering::Relaxed),
             listening: app.hook != 0,
+            elevated: token::boundary(),
             held: app.last_held.clone(),
             counts: app.counts,
         };
@@ -651,20 +775,48 @@ fn watchdog() {
     if unsafe { GetLastInputInfo(&mut info) } == 0 {
         info.dwTime = now() as u32;
     }
-    let (active, unread) = with_app(|app| {
+    let (active, unread, closing) = with_app(|app| {
         let active = info.dwTime != app.input_seen;
         app.input_seen = info.dwTime;
         if app.usage_unread {
             // One quick look, only while the counters on disk are still to be read.
             if let Some(usage) = Usage::load_checked(&app.dir, false) {
-                app.usage = usage;
                 app.usage_unread = false;
-                app.usage_dirty = false;
+                if app.cfg.sort_by_usage {
+                    app.usage = usage;
+                    app.usage_dirty = false;
+                } else {
+                    // The option was turned off while the file could not be read: what it holds
+                    // goes away now, as promised.
+                    app.usage.clear();
+                    let _ = std::fs::remove_file(app.dir.join(USAGE_FILE));
+                }
             }
         }
-        (active, app.config_unread)
+        // A restricted Enye knows a key was released only by seeing it, and Windows can take the
+        // hook away without a word. So what it believes about the keys does not outlive a silence:
+        // a key that is really held keeps announcing itself. An open bar closes by itself after a
+        // while, sending nothing; with no bar, a keyboard that said nothing for some seconds has
+        // no key held, and a gesture that was waiting is dropped.
+        let closing = if !config::restricted() {
+            Vec::new()
+        } else if app.machine.active() {
+            if now().saturating_sub(app.bar_opened_at) > RESTRICTED_BAR_MS {
+                forget_held_keys();
+                app.machine.cancel(now())
+            } else {
+                Vec::new()
+            }
+        } else if now().saturating_sub(LAST_KEY_AT.load(Ordering::Relaxed)) > RESTRICTED_QUIET_MS {
+            forget_held_keys();
+            app.machine.cancel(now())
+        } else {
+            Vec::new()
+        };
+        (active, app.config_unread, closing)
     })
-    .unwrap_or((false, false));
+    .unwrap_or((false, false, Vec::new()));
+    run_actions(closing);
     // A read whose announcement was lost (a full message queue) is taken here, so that reloading
     // never stays waiting for it.
     take_reloaded();
@@ -691,6 +843,17 @@ unsafe extern "system" fn foreground_proc(_hook: HANDLE, event: u32, window: HWN
     }
 }
 
+/// Another desktop took the screen (the elevation prompt, the lock screen): keys held now can be
+/// released there, out of sight. A gesture in progress ends with nothing sent and what was known
+/// about the keys is forgotten.
+unsafe extern "system" fn desktop_proc(_hook: HANDLE, event: u32, _window: HWND, _object: i32, _child: i32, _thread: u32, _time: u32) {
+    if event == EVENT_SYSTEM_DESKTOPSWITCH {
+        forget_held_keys();
+        let actions = with_app(|app| app.machine.cancel(now()));
+        run_actions(actions.unwrap_or_default());
+    }
+}
+
 impl App {
     fn apply_config(&mut self, cfg: Config) {
         self.keys = tables::active_keys(&cfg);
@@ -699,7 +862,7 @@ impl App {
             self.usage.clear();
             self.usage_dirty = true;
         }
-        if cfg.at_caret {
+        if cfg.at_caret && !config::restricted() {
             caret::start();
         }
         // What was said about the last program Enye held back in came from the old settings: it is
@@ -723,6 +886,11 @@ fn save_usage() {
         if !app.usage_dirty || app.usage_unread {
             return;
         }
+        if config::restricted() {
+            // Restricted, the counters live in memory only.
+            app.usage_dirty = false;
+            return;
+        }
         if app.usage_writer.as_ref().is_some_and(|writer| !writer.is_finished()) {
             // The previous write is still going: try again later instead of waiting for it here.
             // SAFETY: as above.
@@ -735,6 +903,35 @@ fn save_usage() {
             let _ = usage.save(&dir);
         }));
     });
+}
+
+/// How long a restricted Enye waits for its settings file to answer.
+const RESTRICTED_READ: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The rights a restricted Enye reads its settings with: those of the desktop, never its own. In
+/// the restricted self-test, where there is no boundary, the process's own.
+fn reading_rights() -> Option<token::Token> {
+    if token::boundary() {
+        token::desktop_rights()
+    } else {
+        token::own_rights()
+    }
+}
+
+/// The settings, as this copy may read them. A normal Enye reads the file. A restricted one has it
+/// read with the rights of the desktop, on another thread and within a time limit, and keeps of it
+/// only what it may use; `None` when there is nobody to read it as.
+fn load_settings(dir: &std::path::Path) -> Option<(Config, config::LoadStatus)> {
+    if !config::restricted() {
+        return Some(config::load(dir));
+    }
+    let rights = reading_rights()?;
+    Some(config::load_restricted(token::read_as(
+        rights,
+        dir.join(config::CONFIG_FILE),
+        config::MAX_FILE_BYTES,
+        RESTRICTED_READ,
+    )))
 }
 
 /// Reads the configuration on another thread (a slow disk or an antivirus must not hold the thread
@@ -750,7 +947,8 @@ fn reload() {
     }
     let hwnd = MAIN_HWND.load(Ordering::Relaxed);
     let spawned = std::thread::Builder::new().spawn(move || {
-        let loaded = config::load(&dir);
+        // Restricted, with nothing to read with (the Explorer is not there): what is in memory stays.
+        let loaded = load_settings(&dir).unwrap_or((Config::default(), config::LoadStatus::Unreadable));
         if let Ok(mut slot) = RELOADED.lock() {
             *slot = Some(loaded);
         }
@@ -871,27 +1069,48 @@ fn open_settings() {
     if sys::show_settings_window(tag) {
         return;
     }
+    // One start at a time, however many requests arrive.
+    if OPENING.swap(true, Ordering::Relaxed) {
+        return;
+    }
     let exe = std::env::current_exe()
         .ok()
         .and_then(|path| path.parent().map(|dir| dir.join(SETTINGS_EXE)));
     // Starting a program can take a while (an antivirus reading a new file): not on the keyboard thread.
-    std::thread::spawn(move || {
-        let child = exe.and_then(|path| std::process::Command::new(path).spawn().ok());
+    let spawned = std::thread::Builder::new().spawn(move || {
+        let found = exe.as_ref().is_some_and(|path| path.is_file());
+        // With more rights than the desktop, the window is started with the rights of the desktop
+        // and never with this copy's, its environment or its folder. If that cannot be done,
+        // nothing is started.
+        let child = exe.and_then(|path| {
+            if token::boundary() {
+                token::spawn_with_desktop_rights(&path, &[])
+            } else if config::restricted() {
+                None
+            } else {
+                std::process::Command::new(path).spawn().ok().map(|child| child.id())
+            }
+        });
         let started = child.is_some();
         if let Some(child) = child {
             // SAFETY: plain call. Passes on the right to come to the front, when this copy has it.
-            unsafe { AllowSetForegroundWindow(child.id()) };
+            unsafe { AllowSetForegroundWindow(child) };
         }
         if !started {
-            let text = if es {
-                "No se encontró enye-settings.exe junto a enye.exe."
-            } else {
-                "enye-settings.exe was not found next to enye.exe."
+            let text = match (found, es) {
+                (false, true) => "No se encontró enye-settings.exe junto a enye.exe.",
+                (false, false) => "enye-settings.exe was not found next to enye.exe.",
+                (true, true) => "Enye se ejecuta como administrador y no puede abrir su configuración con los permisos normales del escritorio. Ábrela a mano: enye-settings.exe, sin «Ejecutar como administrador».",
+                (true, false) => "Enye runs as administrator and cannot open its settings with the normal rights of the desktop. Open them by hand: enye-settings.exe, without \"Run as administrator\".",
             };
             // SAFETY: NUL-terminated strings; nothing of the agent's state is touched here.
             unsafe { MessageBoxW(0, wide(text).as_ptr(), wide("Enye").as_ptr(), MB_ICONERROR) };
         }
+        OPENING.store(false, Ordering::Relaxed);
     });
+    if spawned.is_err() {
+        OPENING.store(false, Ordering::Relaxed);
+    }
 }
 
 fn tray_menu() {
@@ -942,6 +1161,9 @@ fn shutdown() {
             }
             if app.event_hook != 0 {
                 UnhookWinEvent(app.event_hook);
+            }
+            if app.desktop_hook != 0 {
+                UnhookWinEvent(app.desktop_hook);
             }
         }
     }
@@ -998,8 +1220,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: usize, lparam: i
             WM_LBUTTONDBLCLK => open_settings(),
             _ => {}
         },
-        // wparam 0 means the shutdown was cancelled: keep running.
-        WM_ENDSESSION if wparam != 0 => shutdown(),
+        // wparam 0 means the shutdown was cancelled: keep running. Otherwise Enye ends here, also
+        // when the message did not come from Windows: it never stays alive and deaf.
+        WM_ENDSESSION if wparam != 0 => {
+            shutdown();
+            // SAFETY: ends this thread's message loop.
+            unsafe { PostQuitMessage(0) };
+        }
         WM_DESTROY => {
             shutdown();
             // SAFETY: ends this thread's message loop.
@@ -1067,21 +1294,43 @@ pub fn init(resident: bool) -> Result<(), &'static str> {
         MAIN_HWND.store(hwnd, Ordering::Relaxed);
 
         let dir = config::config_dir();
-        let (cfg, status) = config::load(&dir);
-        if !cfg.sort_by_usage && status != config::LoadStatus::Unreadable {
-            // Promised: with sorting by usage off nothing about the picks stays on disk, also when
-            // it was turned off while Enye was not running.
-            let _ = std::fs::remove_file(dir.join(USAGE_FILE));
+        // Restricted, with nobody to read the file as (another account, no Explorer): the defaults.
+        let (cfg, status) = load_settings(&dir).unwrap_or((Config::default().for_restricted(), config::LoadStatus::Missing));
+        let restricted = config::restricted();
+        if token::boundary() {
+            // This copy has more rights than the desktop, and the settings window, which does not,
+            // must still reach it: without this Windows drops what a program with fewer rights
+            // posts. What these messages can ask for is what any program can ask of a normal
+            // Enye: read the settings again, pause, resume, publish the state, close, and open
+            // the settings window, which this copy starts with the rights of the desktop.
+            for message in [MSG_RELOAD, MSG_COMMAND, WM_CLOSE] {
+                ChangeWindowMessageFilterEx(hwnd, message, MSGFLT_ALLOW, std::ptr::null_mut());
+            }
         }
-        if cfg.at_caret {
+        if !cfg.sort_by_usage && status != config::LoadStatus::Unreadable && !restricted {
+            // Promised: with sorting by usage off nothing about the picks stays on disk, also when
+            // it was turned off while Enye was not running. If it cannot be removed now (another
+            // program holds it), it is looked at again later.
+            let usage_file = dir.join(USAGE_FILE);
+            let _ = std::fs::remove_file(&usage_file);
+            REMOVE_USAGE_LATER.store(usage_file.exists(), Ordering::Relaxed);
+        }
+        if cfg.at_caret && !restricted {
             caret::start();
         }
-        let usage = Usage::load_checked(&dir, true);
+        // Restricted, the counts are not read from disk: they start empty and live in memory.
+        let usage = if restricted {
+            Some(Usage::default())
+        } else {
+            Usage::load_checked(&dir, true)
+        };
         let app = App {
             hook: 0,
             event_hook: 0,
+            desktop_hook: 0,
+            bar_opened_at: 0,
             keys: tables::active_keys(&cfg),
-            usage_unread: usage.is_none(),
+            usage_unread: usage.is_none() || REMOVE_USAGE_LATER.load(Ordering::Relaxed),
             usage: usage.unwrap_or_default(),
             usage_dirty: false,
             usage_writer: None,
@@ -1127,7 +1376,19 @@ pub fn init(resident: bool) -> Result<(), &'static str> {
                 0,
                 WINEVENT_SKIPOWNPROCESS,
             );
-            with_app(|app| app.event_hook = event_hook);
+            let desktop_hook = SetWinEventHook(
+                EVENT_SYSTEM_DESKTOPSWITCH,
+                EVENT_SYSTEM_DESKTOPSWITCH,
+                0,
+                desktop_proc,
+                0,
+                0,
+                WINEVENT_SKIPOWNPROCESS,
+            );
+            with_app(|app| {
+                app.event_hook = event_hook;
+                app.desktop_hook = desktop_hook;
+            });
             SetTimer(hwnd, WATCHDOG_TIMER_ID, WATCHDOG_MS, 0);
             on_foreground(GetForegroundWindow());
         }
@@ -1145,23 +1406,110 @@ pub fn quit() {
     unsafe { DestroyWindow(MAIN_HWND.load(Ordering::Relaxed)) };
 }
 
+/// What the resident copy does first when it has more rights than the desktop (it was run as
+/// administrator). Returns the exit code when Enye must not go on.
+///
+/// It runs only from a folder that programs without those rights cannot change: otherwise any of
+/// them could put another program in its place and inherit the rights at the next start. And it
+/// never ends in silence while a copy without those rights keeps running: the person would believe
+/// the administrator mode is on.
+fn start_with_more_rights() -> Option<i32> {
+    let program = std::env::current_exe().map_err(|_| token::Unprotected::Unknown);
+    if let Err(why) = program.and_then(|program| token::protected(&program)) {
+        let (es, en) = match why {
+            token::Unprotected::Changeable(path) => (
+                format!("Enye se abrió como administrador, pero esto lo puede cambiar alguien que no es administrador:\n{path}\n\nAsí no se ejecuta: cualquier programa podría sustituirlo y quedarse con esos permisos. Instálalo con «install.ps1 -AllUsers» (la guía explica cómo) o ábrelo de la forma normal."),
+                format!("Enye was opened as administrator, but this can be changed by somebody who is not one:\n{path}\n\nIt does not run like that: any program could replace it and keep those rights. Install it with \"install.ps1 -AllUsers\" (the guide says how) or open it the normal way."),
+            ),
+            _ => (
+                "Enye se abrió como administrador desde una carpeta que cualquier programa puede cambiar.\n\nAsí no se ejecuta: cualquiera podría sustituirlo y quedarse con esos permisos. Para usarlo como administrador tiene que estar en Archivos de programa: instálalo con «install.ps1 -AllUsers» (la guía explica cómo). O ábrelo de la forma normal.".to_string(),
+                "Enye was opened as administrator from a folder any program can change.\n\nIt does not run like that: any of them could replace it and keep those rights. To use it as administrator it has to live in Program Files: install it with \"install.ps1 -AllUsers\" (the guide says how). Or open it the normal way.".to_string(),
+            ),
+        };
+        sys::say(&es, &en);
+        return Some(1);
+    }
+    if !sys::agent_running() {
+        return None;
+    }
+    match token::process_elevated(sys::agent_pid()) {
+        // The copy that runs has these rights too: a second start only opens the settings.
+        Some(true) => None,
+        Some(false) => {
+            let take_over = sys::ask(
+                "Enye ya está en marcha, pero sin permisos de administrador: así no funciona dentro de ventanas de administrador.\n\n¿Cerrarlo y abrir este en su lugar?",
+                "Enye is already running, but without administrator rights: it does not work inside administrator windows like that.\n\nClose it and open this one in its place?",
+            );
+            if !take_over {
+                return Some(1);
+            }
+            sys::close_agent();
+            let gone = (0..50).any(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                !sys::agent_running()
+            });
+            if gone {
+                // Its single-instance name is let go a moment after its window.
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                return None;
+            }
+            sys::say(
+                "El Enye que estaba en marcha no se cerró. Ciérralo desde su icono y abre este otra vez.",
+                "The Enye that was running did not close. Exit it from its icon and open this one again.",
+            );
+            Some(1)
+        }
+        None => {
+            sys::say(
+                "Hay una ventana con el nombre de Enye que no se deja identificar, y Enye no puede arrancar mientras esté ahí. Cierra el programa que la creó.",
+                "There is a window with Enye's name that cannot be identified, and Enye cannot start while it is there. Close the program that made it.",
+            );
+            Some(1)
+        }
+    }
+}
+
+/// `enye --check-folder`: whether this copy is where it may run as administrator. Exit code 0 if so.
+pub fn check_folder() -> i32 {
+    let program = std::env::current_exe().map_err(|_| token::Unprotected::Unknown);
+    match program.and_then(|program| token::protected(&program)) {
+        Ok(()) => {
+            println!("protected\tonly administrators can change this copy and its folders");
+            0
+        }
+        Err(token::Unprotected::Elsewhere) => {
+            println!("not protected\tnot below a Program Files folder");
+            1
+        }
+        Err(token::Unprotected::Changeable(path)) => {
+            println!("not protected\tsomebody who is not an administrator can change\t{path}");
+            1
+        }
+        Err(token::Unprotected::Unknown) => {
+            println!("not protected\tthe real path of this copy could not be worked out");
+            1
+        }
+    }
+}
+
 /// Runs the resident copy. `open` also shows the settings window: it is how the shortcut in the
 /// Start menu starts Enye, so that the user sees something happen.
 pub fn run(open: bool) -> i32 {
-    if sys::elevated_by_prompt() {
-        // Enye is never run as administrator: see `sys::elevated_by_prompt`. The rights are looked
-        // at before anything else, so that a copy started so never becomes the resident one. With
-        // an Enye already running it does what a second start always does, and ends.
-        if sys::agent_running() {
-            // SAFETY: plain call; it lets the running copy bring its window to the front.
-            unsafe { AllowSetForegroundWindow(sys::agent_pid()) };
-            sys::agent_command(CMD_OPEN_SETTINGS);
-            return 0;
+    if token::boundary() {
+        if let Some(code) = start_with_more_rights() {
+            return code;
         }
-        sys::say_not_as_administrator();
-        return 1;
     }
     if init(true).is_err() {
+        if token::boundary() && token::process_elevated(sys::agent_pid()) != Some(true) {
+            // Enye's name is taken, and not by a copy with these rights: saying nothing would leave
+            // the person believing the administrator mode is on.
+            sys::say(
+                "Enye no pudo arrancar como administrador: otro programa ocupa su lugar. Cierra el Enye que esté en marcha, o el programa que lo imita, y ábrelo otra vez.",
+                "Enye could not start as administrator: another program holds its place. Close the Enye that is running, or the program that imitates it, and open it again.",
+            );
+            return 1;
+        }
         // Enye is already running: starting it again is how the settings are opened, above all
         // when the icon is hidden. The copy that runs opens them, so a second copy from another
         // folder never edits a configuration that is not the one in use.
@@ -1219,6 +1567,12 @@ pub fn print_state() -> i32 {
             println!("program\t{program}");
             println!("settings\t{}", settings.display());
             println!("listening\t{}", yes(status.listening));
+            println!("as administrator\t{}", yes(status.elevated));
+            if status.elevated {
+                println!("  reads\tits settings with the rights of the desktop, never its own; of \"my characters\", single letters only");
+                println!("  writes\tnothing: the usage counts live in memory");
+                println!("  keys\tonly those of the keyboard; keys sent by programs pass untouched");
+            }
             println!("tray icon\t{}", yes(status.tray_icon));
             match status.held {
                 Some((why, program)) => println!("last not listening in\t{program}\t{}", why.code()),
@@ -1236,7 +1590,7 @@ pub fn print_state() -> i32 {
 
 /// Prints how the given executable path would be treated with the current configuration.
 pub fn check_game(path: &str) -> i32 {
-    let (cfg, _) = config::load(&config::config_dir());
+    let (cfg, _) = load_settings(&config::config_dir()).unwrap_or((Config::default(), config::LoadStatus::Missing));
     let games = sys::known_games();
     println!(
         "{}\t{}\t({} games known to Windows)",

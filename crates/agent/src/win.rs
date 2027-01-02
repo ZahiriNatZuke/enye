@@ -11,6 +11,9 @@ pub type WINEVENTPROC = unsafe extern "system" fn(HANDLE, u32, HWND, i32, i32, u
 
 pub const WH_KEYBOARD_LL: i32 = 13;
 pub const LLKHF_EXTENDED: u32 = 0x01;
+/// The key was sent by a program, not typed; the second flag is for a program with fewer rights.
+pub const LLKHF_INJECTED: u32 = 0x10;
+pub const LLKHF_LOWER_IL_INJECTED: u32 = 0x02;
 
 pub const WM_NULL: u32 = 0x0000;
 pub const WM_DESTROY: u32 = 0x0002;
@@ -66,6 +69,8 @@ pub const TPM_RIGHTBUTTON: u32 = 0x2;
 pub const TPM_RETURNCMD: u32 = 0x100;
 
 pub const EVENT_SYSTEM_FOREGROUND: u32 = 3;
+/// Another desktop took the screen: the elevation prompt, the lock screen.
+pub const EVENT_SYSTEM_DESKTOPSWITCH: u32 = 0x0020;
 pub const WINEVENT_SKIPOWNPROCESS: u32 = 2;
 pub const MONITOR_DEFAULTTONEAREST: u32 = 2;
 pub const QUNS_RUNNING_D3D_FULL_SCREEN: i32 = 3;

@@ -84,6 +84,8 @@ struct AgentInfo {
     picks: u32,
     focus_lost: u32,
     fullscreen: u32,
+    /// The copy that runs does so as administrator.
+    elevated: bool,
     /// Path of the copy that runs, when it is not the one next to this window: it reads other settings.
     other_copy: Option<String>,
 }
@@ -189,6 +191,7 @@ fn agent_info() -> AgentInfo {
         picks: status.counts.picks,
         focus_lost: status.counts.focus_lost,
         fullscreen: status.counts.fullscreen,
+        elevated: status.elevated,
         other_copy,
     }
 }
@@ -312,9 +315,14 @@ fn entry_matches(entry: String) -> Vec<String> {
         .collect()
 }
 
-/// Off the main thread: a folder on a network share that is not there can take a while to say so.
+/// Whether a folder the user just added is there, to point out a typing mistake. A folder on
+/// another computer is not looked at: asking would connect to that computer, and Enye's own code
+/// never starts a connection. It is taken as being there.
 #[tauri::command(async)]
 fn folder_exists(path: String) -> bool {
+    if path.starts_with("\\\\") || path.starts_with("//") {
+        return true;
+    }
     path.chars().count() <= 260 && std::path::Path::new(&path).is_dir()
 }
 
@@ -381,12 +389,22 @@ fn set_window_theme(window: tauri::WebviewWindow, theme: String) {
 }
 
 fn main() {
+    sys::load_libraries_from_the_system_only();
     // One window per configuration: two would overwrite each other's changes. The second one
     // brings the first to the front and ends.
-    // Never as administrator: this window reads and writes a folder any program of the user can
-    // point somewhere else, and starts Enye from a folder any of them can write to.
-    if sys::elevated_by_prompt() {
-        sys::say_not_as_administrator();
+    // This window never works with more rights than the desktop (run as administrator): it writes
+    // a folder that any program of the user can point somewhere else. Started so, it starts itself
+    // again with the rights of the desktop and ends; its page is never shown with those rights.
+    if enye_core::token::boundary() {
+        let again = std::env::current_exe()
+            .ok()
+            .and_then(|exe| enye_core::token::spawn_with_desktop_rights(&exe, &std::env::args().skip(1).collect::<Vec<_>>()));
+        if again.is_none() {
+            sys::say(
+                "La configuración de Enye no se abre como administrador, y no se pudo abrir con los permisos normales del escritorio. Ábrela sin «Ejecutar como administrador».",
+                "Enye's settings do not open as administrator, and could not be opened with the normal rights of the desktop. Open them without \"Run as administrator\".",
+            );
+        }
         return;
     }
     let tag = sys::settings_tag(&config::config_dir());
@@ -424,7 +442,9 @@ fn main() {
             // The window is created here, not from the configuration file, so that in portable mode
             // the browser engine keeps its own files next to the program too.
             let window = app.config().app.windows.first().ok_or("no window is configured")?;
-            let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), window)?;
+            let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), window)?
+                // The window shows its own page and nothing else: it never goes anywhere.
+                .on_navigation(|url| matches!(url.scheme(), "tauri" | "about") || url.host_str() == Some("tauri.localhost"));
             if config::is_portable() {
                 builder = builder.data_directory(config::config_dir().join(WEBVIEW_FOLDER));
             }
