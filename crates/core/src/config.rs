@@ -137,6 +137,24 @@ pub fn is_folder_path(text: &str) -> bool {
     below_drive || share
 }
 
+/// A folder as the paths of programs are written: backslashes, and only one between two names
+/// (`D:/Games//x` would never be the start of `D:\Games\x\game.exe`). The two that open a share stay.
+fn tidy_folder(text: &str) -> String {
+    let path = text.replace('/', "\\");
+    let share = path.starts_with("\\\\");
+    let mut tidy = String::with_capacity(path.len());
+    for part in path.split('\\').filter(|part| !part.is_empty()) {
+        if !tidy.is_empty() {
+            tidy.push('\\');
+        }
+        tidy.push_str(part);
+    }
+    if share {
+        tidy.insert_str(0, "\\\\");
+    }
+    tidy
+}
+
 fn clean_list(list: &mut Vec<String>) {
     let mut out: Vec<String> = Vec::new();
     for item in list.drain(..) {
@@ -190,6 +208,9 @@ impl Config {
         clean_list(&mut self.excluded_apps);
         clean_list(&mut self.allowed_apps);
         clean_list(&mut self.game_folders);
+        for folder in &mut self.game_folders {
+            *folder = tidy_folder(folder);
+        }
         self.game_folders.retain(|folder| is_folder_path(folder));
         self
     }
@@ -344,6 +365,18 @@ pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
     fs::rename(&tmp, path)
 }
 
+/// Changes whenever the saved configuration changes: lets a window notice that another program
+/// (another window, an import, the user by hand) wrote the file since it read it.
+pub fn stamp(dir: &Path) -> u64 {
+    fs::metadata(dir.join(CONFIG_FILE))
+        .ok()
+        .and_then(|meta| {
+            let modified = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+            Some((modified.as_millis() as u64) ^ meta.len().rotate_left(48))
+        })
+        .unwrap_or(0)
+}
+
 pub fn save(dir: &Path, cfg: &Config) -> io::Result<()> {
     write_atomic(&dir.join(CONFIG_FILE), &cfg.to_json())
 }
@@ -451,8 +484,12 @@ mod tests {
         for bad in ["C:\\", "C:", "Games", "\\Games", "\\\\nas", "..\\x", ""] {
             assert!(!is_folder_path(bad), "{bad}");
         }
-        let cfg = Config::from_json(r#"{"gameFolders":["C:\\","D:\\Games","juegos"]}"#).unwrap();
-        assert_eq!(cfg.game_folders, ["D:\\Games"]);
+        let cfg = Config::from_json(r#"{"gameFolders":["C:\\","D:\\Games","juegos","E:/Steam//lib/","\\\\nas\\games\\"]}"#).unwrap();
+        assert_eq!(
+            cfg.game_folders,
+            ["D:\\Games", "E:\\Steam\\lib", "\\\\nas\\games"],
+            "written the way program paths are"
+        );
     }
 
     #[test]

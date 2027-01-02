@@ -50,6 +50,9 @@ extern "system" {
     fn IsWindowVisible(hwnd: Handle) -> i32;
     fn GetWindowTextW(hwnd: Handle, text: *mut u16, max: i32) -> i32;
     fn FindWindowExW(parent: Handle, after: Handle, class: *const u16, title: *const u16) -> Handle;
+    fn IsIconic(hwnd: Handle) -> i32;
+    fn ShowWindow(hwnd: Handle, command: i32) -> i32;
+    fn SetForegroundWindow(hwnd: Handle) -> i32;
     fn GetKeyboardLayout(thread: u32) -> Handle;
     fn MapVirtualKeyExW(code: u32, kind: u32, layout: Handle) -> u32;
 }
@@ -67,6 +70,8 @@ extern "system" {
     fn GetCurrentProcessId() -> u32;
     fn GetUserDefaultUILanguage() -> u16;
     fn GetDriveTypeW(root: *const u16) -> u32;
+    fn CreateMutexW(attributes: *const c_void, owner: i32, name: *const u16) -> Handle;
+    fn GetLastError() -> u32;
 }
 
 /// `OSVERSIONINFOW`, as `RtlGetVersion` fills it.
@@ -267,7 +272,40 @@ pub fn key_label(vk: u32) -> Option<char> {
 
 pub struct RunningApp {
     pub exe: String,
+    pub path: String,
     pub title: String,
+}
+
+/// Class and title of the settings window, as the library that draws it names them.
+const SETTINGS_WINDOW_CLASS: &str = "Tauri Window";
+pub const SETTINGS_WINDOW_TITLE: &str = "Enye";
+
+/// Brings the settings window to the front if it is open. Returns whether there was one.
+pub fn show_settings_window() -> bool {
+    const SW_RESTORE: i32 = 9;
+    // SAFETY: window lookup and activation with NUL-terminated strings.
+    unsafe {
+        let open = FindWindowW(wide(SETTINGS_WINDOW_CLASS).as_ptr(), wide(SETTINGS_WINDOW_TITLE).as_ptr());
+        if open == 0 {
+            return false;
+        }
+        if IsIconic(open) != 0 {
+            ShowWindow(open, SW_RESTORE);
+        }
+        SetForegroundWindow(open);
+        true
+    }
+}
+
+/// Takes a name only one process of this session can hold. False if another one has it already.
+/// The name stays taken until this process ends.
+pub fn single_instance(name: &str) -> bool {
+    const ERROR_ALREADY_EXISTS: u32 = 183;
+    // SAFETY: NUL-terminated name; the handle is kept open on purpose for the life of the process.
+    unsafe {
+        let mutex = CreateMutexW(std::ptr::null(), 0, wide(name).as_ptr());
+        mutex != 0 && GetLastError() != ERROR_ALREADY_EXISTS
+    }
 }
 
 unsafe extern "system" fn collect_window(hwnd: Handle, lparam: isize) -> i32 {
@@ -292,6 +330,7 @@ unsafe extern "system" fn collect_window(hwnd: Handle, lparam: isize) -> i32 {
     if pickable && !apps.iter().any(|a| a.exe.eq_ignore_ascii_case(&exe)) && apps.len() < 200 {
         apps.push(RunningApp {
             exe,
+            path,
             title: from_wide(&title),
         });
     }

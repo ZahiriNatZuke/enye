@@ -55,7 +55,6 @@ const SLOW_HOOK_MICROS: u64 = 200_000;
 const FULLSCREEN_CACHE_MS: u64 = 1000;
 const GAMES_REFRESH_MS: u64 = 60_000;
 const SETTINGS_EXE: &str = "enye-settings.exe";
-const SETTINGS_WINDOW_TITLE: &str = "Enye";
 
 static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 static TRAY_ICON: AtomicIsize = AtomicIsize::new(0);
@@ -788,16 +787,8 @@ fn tray_remove() {
 
 fn open_settings() {
     let es = with_app(|app| spanish(&app.cfg)).unwrap_or(false);
-    // SAFETY: window lookup and activation with NUL-terminated strings.
-    unsafe {
-        let open = FindWindowW(wide("Tauri Window").as_ptr(), wide(SETTINGS_WINDOW_TITLE).as_ptr());
-        if open != 0 {
-            if IsIconic(open) != 0 {
-                ShowWindow(open, SW_RESTORE);
-            }
-            SetForegroundWindow(open);
-            return;
-        }
+    if sys::show_settings_window() {
+        return;
     }
     let exe = std::env::current_exe()
         .ok()
