@@ -23,8 +23,11 @@ fn main() {
         // Exit code 0 if a running agent received the request, 1 if there is none.
         Some("--reload") => i32::from(!enye_core::sys::notify_agent()),
         Some("--quit") => i32::from(!enye_core::sys::close_agent()),
+        Some("--pause") => i32::from(!enye_core::sys::agent_command(enye_core::CMD_PAUSE)),
+        Some("--resume") => i32::from(!enye_core::sys::agent_command(enye_core::CMD_RESUME)),
+        Some("--state") => app::print_state(),
         Some(other) => {
-            eprintln!("unknown option {other}; use --version, --reload, --quit, --check-game <exe path>, --selftest [space|arrows] or --probe [space|arrows] [letter] [hold ms]");
+            eprintln!("unknown option {other}; use --version, --state, --pause, --resume, --reload, --quit, --check-game <exe path>, --selftest [space|arrows] or --probe [space|arrows] [letter] [hold ms]");
             64
         }
     };

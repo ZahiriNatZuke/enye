@@ -112,7 +112,11 @@ mod tests {
         let none = HashSet::new();
         assert_eq!(classify(&cfg, &none, "C:\\Office\\WORD.EXE"), Verdict::Excluded);
         assert_eq!(classify(&cfg, &none, "C:\\Apps\\1Password.exe"), Verdict::Allow, "not a fragment");
-        assert_eq!(classify(&cfg, &none, "C:\\Apps\\notepad++.exe"), Verdict::Excluded, "without .exe it is a fragment");
+        assert_eq!(
+            classify(&cfg, &none, "C:\\Apps\\notepad++.exe"),
+            Verdict::Excluded,
+            "without .exe it is a fragment"
+        );
     }
 
     #[test]
@@ -125,7 +129,11 @@ mod tests {
         assert_eq!(classify(&cfg, &games, tool), Verdict::Allow);
         assert_eq!(classify(&cfg, &HashSet::new(), tool), Verdict::Allow, "nor by its folder");
         cfg.excluded_apps = vec!["blender.exe".into()];
-        assert_eq!(classify(&cfg, &games, tool), Verdict::Excluded, "the exclusion is the user's own word");
+        assert_eq!(
+            classify(&cfg, &games, tool),
+            Verdict::Excluded,
+            "the exclusion is the user's own word"
+        );
     }
 
     fn known(paths: &[&str]) -> HashSet<String> {

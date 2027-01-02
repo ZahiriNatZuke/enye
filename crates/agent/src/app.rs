@@ -18,9 +18,10 @@ use enye_core::config::{self, Config, Language};
 use enye_core::game::{self, Verdict};
 use enye_core::keys::{VK_BACK, VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT};
 use enye_core::machine::{Action, Key, KeyEvent, Machine, Mods, Out, Settings, Source};
+use enye_core::status::{Counts, Held, Status};
 use enye_core::sys::{self, wide};
 use enye_core::usage::{Usage, USAGE_FILE};
-use enye_core::{tables, AGENT_WINDOW_CLASS, MSG_RELOAD};
+use enye_core::{tables, AGENT_WINDOW_CLASS, CMD_OPEN_SETTINGS, CMD_PAUSE, CMD_PUBLISH, CMD_RESUME, MSG_COMMAND, MSG_RELOAD};
 
 use crate::bar;
 use crate::win::*;
@@ -29,12 +30,24 @@ use crate::win::*;
 pub const TAG: usize = 0x454E_5945;
 const TIMER_ID: usize = 1;
 const MSG_TRAY: u32 = WM_APP + 2;
+/// Posted by this process to itself, to do outside the keyboard hook what must not run inside it.
+const MSG_PUBLISH: u32 = WM_APP + 3;
+const MSG_REHOOK: u32 = WM_APP + 4;
+/// A configuration read on another thread is ready; `lparam` owns it.
+const MSG_RELOADED: u32 = WM_APP + 5;
 /// The usage counters are written this long after the last pick, once the typing has paused.
 const USAGE_TIMER_ID: usize = 2;
 const USAGE_SAVE_DELAY_MS: u32 = 3000;
-/// Windows can remove a low-level hook without telling its owner; it is put back at this pace.
+/// Windows can remove a low-level hook without telling its owner, and a change of window can go
+/// unannounced. At this pace, and only if the user did something since the last look, the program
+/// in front is looked at again and the hook is put back.
 const WATCHDOG_TIMER_ID: usize = 3;
-const WATCHDOG_MS: u32 = 60_000;
+const WATCHDOG_MS: u32 = 5_000;
+/// A foreground notice that arrived before Windows finished the change is asked again this much later.
+const FOREGROUND_RETRY_TIMER_ID: usize = 4;
+const FOREGROUND_RETRY_MS: u32 = 200;
+/// A key that took this long to go through every keyboard listener may have cost Enye its hook.
+const SLOW_HOOK_MICROS: u64 = 200_000;
 /// In "just hold the letter" every press of a letter would ask about full screen; one answer serves this long.
 const FULLSCREEN_CACHE_MS: u64 = 1000;
 const GAMES_REFRESH_MS: u64 = 60_000;
@@ -43,6 +56,10 @@ const SETTINGS_WINDOW_TITLE: &str = "Enye";
 
 static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 static TRAY_ICON: AtomicIsize = AtomicIsize::new(0);
+/// The icon is in the notification area right now.
+static TRAY_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// When the hook last saw a key, by the system's tick count.
+static LAST_KEY_TICK: AtomicU32 = AtomicU32::new(0);
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 
 /// Longest times seen in the hook, in microseconds, split by who spent them: Enye deciding what to
@@ -94,6 +111,19 @@ struct App {
     /// Ignores the foreground verdict (self-test).
     forced: bool,
     gesture_window: HWND,
+    /// Window in front when the letter that may own a gesture was typed.
+    armed_window: HWND,
+    /// The last program in which Enye did not listen, and why: what the settings window shows.
+    last_held: Option<(Held, String)>,
+    /// A refusal by exclusive full screen seen inside the hook; its program is named later.
+    refused_window: HWND,
+    counts: Counts,
+    /// What was last published, so the window title is only written when it changes.
+    published: String,
+    /// The configuration could not be read (another program held the file): try again soon.
+    config_unread: bool,
+    /// Tick of the last input the watchdog knew about.
+    input_seen: u32,
 }
 
 thread_local! {
@@ -244,6 +274,7 @@ fn run_actions(actions: Vec<Action>) {
                 });
                 if let Some(look) = look {
                     bar::show(chars, selected, look);
+                    with_app(|app| app.counts.bars = app.counts.bars.saturating_add(1));
                 }
             }
             Action::Select(index) => bar::select(index),
@@ -258,6 +289,7 @@ fn run_actions(actions: Vec<Action>) {
             },
             Action::Used(ch) => {
                 let counted = with_app(|app| {
+                    app.counts.picks = app.counts.picks.saturating_add(1);
                     if app.cfg.sort_by_usage {
                         app.usage.bump(&ch);
                         app.usage_dirty = true;
@@ -276,6 +308,11 @@ fn run_actions(actions: Vec<Action>) {
 
 /// Returns true when the key must not reach the application.
 fn handle_key(info: &KBDLLHOOKSTRUCT, down: bool) -> bool {
+    // Text sent by another program (dictation, the emoji panel, a remote control) is not a key of
+    // the keyboard: it passes untouched. Swallowing it and sending it again would lose its text.
+    if info.vkCode == VK_PACKET {
+        return false;
+    }
     let event = KeyEvent {
         key: Key {
             vk: info.vkCode,
@@ -293,13 +330,22 @@ fn handle_key(info: &KBDLLHOOKSTRUCT, down: bool) -> bool {
             keys: &app.keys,
         };
         let watch_fullscreen = app.cfg.game_mode && app.cfg.detect_fullscreen;
+        // SAFETY: plain query.
+        let front = unsafe { GetForegroundWindow() };
         if app.machine.would_trigger(&event) {
-            if watch_fullscreen && exclusive_fullscreen() {
+            if !app.forced && front != app.armed_window {
+                // The letter was typed in another window: what is held now is not a gesture here.
                 app.machine.reset();
                 return None;
             }
-            // SAFETY: plain query.
-            app.gesture_window = unsafe { GetForegroundWindow() };
+            app.counts.triggers = app.counts.triggers.saturating_add(1);
+            if watch_fullscreen && exclusive_fullscreen() {
+                app.machine.reset();
+                app.counts.fullscreen = app.counts.fullscreen.saturating_add(1);
+                app.refused_window = front;
+                return None;
+            }
+            app.gesture_window = front;
         } else if watch_fullscreen && app.machine.would_arm_hold(&event, &source) {
             // "Just hold the letter" has no trigger key to ask at, and holding a letter is how games
             // move: ask before the first repeat is swallowed.
@@ -309,17 +355,30 @@ fn handle_key(info: &KBDLLHOOKSTRUCT, down: bool) -> bool {
             }
             if app.fullscreen {
                 app.machine.reset();
+                app.refused_window = front;
                 return None;
             }
         }
-        Some(app.machine.on_key(event, &source))
+        let held = app.machine.held_letter();
+        let step = app.machine.on_key(event, &source);
+        if app.machine.held_letter().is_some_and(|letter| Some(letter) != held) {
+            app.armed_window = front;
+        }
+        Some(step)
     });
     match step.flatten() {
         Some(step) => {
             run_actions(step.actions);
             step.swallow
         }
-        None => false,
+        None => {
+            if with_app(|app| app.refused_window != 0) == Some(true) {
+                // Naming the program means opening its process: after the hook returns.
+                // SAFETY: a message to our own window.
+                unsafe { PostMessageW(MAIN_HWND.load(Ordering::Relaxed), MSG_PUBLISH, 0, 0) };
+            }
+            false
+        }
     }
 }
 
@@ -332,6 +391,7 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: usize, lparam: isize) -> 
             let down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
             let up = message == WM_KEYUP || message == WM_SYSKEYUP;
             if down || up {
+                LAST_KEY_TICK.store(now() as u32, Ordering::Relaxed);
                 let waited = u64::from((now() as u32).wrapping_sub(info.time));
                 // A stamp from another clock gives nonsense; a real wait is never this long.
                 if waited < 60_000 {
@@ -349,7 +409,14 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: usize, lparam: isize) -> 
             let started = Instant::now();
             // SAFETY: forwarding the unchanged arguments.
             let result = unsafe { CallNextHookEx(0, code, wparam, lparam) };
-            SLOWEST_CHAIN.fetch_max(started.elapsed().as_micros() as u64, Ordering::Relaxed);
+            let chain = started.elapsed().as_micros() as u64;
+            SLOWEST_CHAIN.fetch_max(chain, Ordering::Relaxed);
+            if chain > SLOW_HOOK_MICROS {
+                // Windows drops, without a word, a hook whose call takes too long, and the time of
+                // the listeners after Enye counts against Enye. Put the hook back right away.
+                // SAFETY: a message to our own window.
+                unsafe { PostMessageW(MAIN_HWND.load(Ordering::Relaxed), MSG_REHOOK, 0, 0) };
+            }
             return result;
         }
     }
@@ -359,6 +426,12 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: usize, lparam: isize) -> 
 
 fn on_timer() {
     let actions = with_app(|app| {
+        // SAFETY: plain query.
+        let front = unsafe { GetForegroundWindow() };
+        if !app.forced && !app.machine.active() && app.machine.held_letter().is_some() && front != app.armed_window {
+            // "Just hold the letter": the window changed while the key was held.
+            return app.machine.cancel(now());
+        }
         let source = Chars {
             cfg: &app.cfg,
             usage: &app.usage,
@@ -398,14 +471,68 @@ fn sync_hook() {
         }
     });
     run_actions(actions.unwrap_or_default());
+    publish();
+}
+
+/// Writes the state where other programs can read it: the title of the agent's window.
+fn publish() {
+    let hwnd = MAIN_HWND.load(Ordering::Relaxed);
+    let refused = with_app(|app| std::mem::take(&mut app.refused_window)).unwrap_or(0);
+    // Opening the process of that window is done here, never inside the hook.
+    let refused_program = (refused != 0).then(|| file_name(&sys::window_exe_path(refused)));
+    let title = with_app(|app| {
+        if let Some(program) = refused_program {
+            app.last_held = Some((Held::Fullscreen, program));
+        }
+        let status = Status {
+            paused: app.paused,
+            enabled: app.cfg.enabled,
+            tray_icon: TRAY_SHOWN.load(Ordering::Relaxed),
+            listening: app.hook != 0,
+            held: app.last_held.clone(),
+            counts: app.counts,
+        };
+        let title = status.to_title();
+        (title != app.published).then(|| {
+            app.published.clone_from(&title);
+            title
+        })
+    });
+    if let Some(Some(title)) = title {
+        // SAFETY: our own window and a NUL-terminated string; the state is not borrowed here.
+        unsafe { SetWindowTextW(hwnd, wide(&title).as_ptr()) };
+    }
+}
+
+fn file_name(path: &str) -> String {
+    path.rsplit(['\\', '/']).next().unwrap_or(path).to_string()
+}
+
+/// The Start menu and the search panel are two programs that hand the keyboard to each other
+/// while the user types: for a gesture they are one place.
+fn start_surface(path: &str) -> bool {
+    matches!(
+        file_name(path).to_lowercase().as_str(),
+        "searchhost.exe" | "startmenuexperiencehost.exe" | "searchapp.exe" | "shellexperiencehost.exe"
+    )
 }
 
 fn on_foreground(window: HWND) {
-    // SAFETY: plain query. Stale events for a window that is no longer in front are ignored.
-    if window == 0 || window != unsafe { GetForegroundWindow() } {
-        return;
+    let hwnd = MAIN_HWND.load(Ordering::Relaxed);
+    // SAFETY: plain query and timers on our own window.
+    unsafe {
+        if window == 0 || window != GetForegroundWindow() {
+            // The notice came before Windows finished the change, or for a window that is no longer
+            // in front. Nothing may follow it, so ask again shortly instead of keeping the old verdict.
+            SetTimer(hwnd, FOREGROUND_RETRY_TIMER_ID, FOREGROUND_RETRY_MS, 0);
+            return;
+        }
+        KillTimer(hwnd, FOREGROUND_RETRY_TIMER_ID);
     }
     let path = sys::window_exe_path(window);
+    let gesture_path = with_app(|app| (app.machine.active() && window != app.gesture_window).then_some(app.gesture_window))
+        .flatten()
+        .map(sys::window_exe_path);
     let actions = with_app(|app| {
         let time = now();
         if app.games_read_at == 0 || time - app.games_read_at > GAMES_REFRESH_MS {
@@ -413,14 +540,64 @@ fn on_foreground(window: HWND) {
             app.games_read_at = time;
         }
         app.verdict = game::classify(&app.cfg, &app.games, &path);
-        if app.machine.active() && window != app.gesture_window {
-            app.machine.cancel(time)
-        } else {
-            Vec::new()
+        let held = match app.verdict {
+            Verdict::Allow => None,
+            Verdict::Excluded => Some(Held::Excluded),
+            Verdict::WindowsGame => Some(Held::WindowsGame),
+            Verdict::GameFolder => Some(Held::GameFolder),
+        };
+        if let Some(held) = held {
+            app.last_held = Some((held, file_name(&path)));
+        }
+        match &gesture_path {
+            Some(from) if start_surface(from) && start_surface(&path) => {
+                app.gesture_window = window;
+                app.armed_window = window;
+                Vec::new()
+            }
+            Some(_) => {
+                app.counts.focus_lost = app.counts.focus_lost.saturating_add(1);
+                app.machine.cancel(time)
+            }
+            None => {
+                if app.machine.held_letter().is_some() && start_surface(&path) {
+                    // The letter was typed into Start, which is handing over to Search.
+                    app.armed_window = window;
+                }
+                Vec::new()
+            }
         }
     });
     run_actions(actions.unwrap_or_default());
     sync_hook();
+}
+
+/// Every few seconds, and only if the user did something since the last time: look again at the
+/// program in front (a change of window can go unannounced) and put the hook back if no key
+/// reached it since (Windows removes a hook without telling its owner).
+fn watchdog() {
+    let mut info = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // SAFETY: the struct carries its size.
+    if unsafe { GetLastInputInfo(&mut info) } == 0 {
+        info.dwTime = now() as u32;
+    }
+    let (active, unread) = with_app(|app| {
+        let active = info.dwTime != app.input_seen;
+        app.input_seen = info.dwTime;
+        (active, app.config_unread)
+    })
+    .unwrap_or((false, false));
+    if unread {
+        reload();
+    }
+    tray_sync();
+    if active {
+        // SAFETY: plain query.
+        on_foreground(unsafe { GetForegroundWindow() });
+    }
 }
 
 unsafe extern "system" fn foreground_proc(_hook: HANDLE, event: u32, window: HWND, object: i32, _child: i32, _thread: u32, _time: u32) {
@@ -465,19 +642,76 @@ fn save_usage() {
     });
 }
 
+/// Reads the configuration on another thread (a slow disk or an antivirus must not hold the thread
+/// every key goes through) and hands it over with a message.
 fn reload() {
+    let Some(dir) = with_app(|app| app.dir.clone()) else {
+        return;
+    };
+    let hwnd = MAIN_HWND.load(Ordering::Relaxed);
+    std::thread::spawn(move || {
+        let loaded = Box::into_raw(Box::new(config::load(&dir)));
+        // SAFETY: the box is handed to the window procedure, which takes it back exactly once; if
+        // the message cannot be posted it is taken back here.
+        unsafe {
+            if PostMessageW(hwnd, MSG_RELOADED, 0, loaded as isize) == 0 {
+                drop(Box::from_raw(loaded));
+            }
+        }
+    });
+}
+
+fn reloaded(loaded: (Config, config::LoadStatus)) {
+    let (cfg, status) = loaded;
     let actions = with_app(|app| {
+        app.config_unread = status == config::LoadStatus::Unreadable;
+        if app.config_unread {
+            // Another program holds the file. What is in memory stays; the watchdog tries again.
+            return Vec::new();
+        }
         let actions = app.machine.cancel(now());
-        let (cfg, _) = config::load(&app.dir);
         app.apply_config(cfg);
         actions
     });
     run_actions(actions.unwrap_or_default());
     save_usage();
+    tray_sync();
     // SAFETY: plain query.
     on_foreground(unsafe { GetForegroundWindow() });
     sync_hook();
-    tray_update(NIM_MODIFY);
+}
+
+/// Adds, updates or removes the icon so that it matches the setting. A failed attempt (the
+/// notification area is not there yet) is tried again by the watchdog.
+fn tray_sync() {
+    if !tray_enabled() {
+        return;
+    }
+    let wanted = with_app(|app| app.cfg.tray_icon).unwrap_or(true);
+    let shown = TRAY_SHOWN.load(Ordering::Relaxed);
+    match (wanted, shown) {
+        (true, false) => tray_update(NIM_ADD),
+        (true, true) => tray_update(NIM_MODIFY),
+        (false, true) => tray_remove(),
+        (false, false) => {}
+    }
+    publish();
+}
+
+/// What the pause entry of the menu reads: the action while Enye works, the state while paused.
+fn pause_label(paused: bool, es: bool) -> &'static str {
+    match (paused, es) {
+        (false, true) => "Pausar",
+        (true, true) => "Pausado",
+        (false, false) => "Pause",
+        (true, false) => "Paused",
+    }
+}
+
+fn set_paused(paused: bool) {
+    with_app(|app| app.paused = paused);
+    sync_hook();
+    tray_sync();
 }
 
 fn tray_update(message: u32) {
@@ -501,7 +735,13 @@ fn tray_update(message: u32) {
         for (slot, unit) in data.szTip.iter_mut().zip(tip.encode_utf16().take(127)) {
             *slot = unit;
         }
-        Shell_NotifyIconW(message, &data);
+        let done = Shell_NotifyIconW(message, &data) != 0;
+        if message == NIM_ADD {
+            TRAY_SHOWN.store(done, Ordering::Relaxed);
+        } else if !done {
+            // The icon is gone (the Explorer restarted without saying): add it again next time.
+            TRAY_SHOWN.store(false, Ordering::Relaxed);
+        }
     }
 }
 
@@ -521,6 +761,7 @@ fn tray_remove() {
         data.uID = 1;
         Shell_NotifyIconW(NIM_DELETE, &data);
     }
+    TRAY_SHOWN.store(false, Ordering::Relaxed);
 }
 
 fn open_settings() {
@@ -541,7 +782,12 @@ fn open_settings() {
         .and_then(|path| path.parent().map(|dir| dir.join(SETTINGS_EXE)));
     // Starting a program can take a while (an antivirus reading a new file): not on the keyboard thread.
     std::thread::spawn(move || {
-        let started = exe.is_some_and(|path| std::process::Command::new(path).spawn().is_ok());
+        let child = exe.and_then(|path| std::process::Command::new(path).spawn().ok());
+        let started = child.is_some();
+        if let Some(child) = child {
+            // SAFETY: plain call. Passes on the right to come to the front, when this copy has it.
+            unsafe { AllowSetForegroundWindow(child.id()) };
+        }
         if !started {
             let text = if es {
                 "No se encontró enye-settings.exe junto a enye.exe."
@@ -559,9 +805,9 @@ fn tray_menu() {
         return;
     };
     let labels = if es {
-        ["Configuración…", "En pausa", "Salir"]
+        ["Configuración…", pause_label(paused, true), "Salir"]
     } else {
-        ["Settings…", "Paused", "Exit"]
+        ["Settings…", pause_label(paused, false), "Exit"]
     };
     let hwnd = MAIN_HWND.load(Ordering::Relaxed);
     // SAFETY: the menu lives only inside this block; the state is not borrowed while it is open.
@@ -581,11 +827,7 @@ fn tray_menu() {
     };
     match command {
         1 => open_settings(),
-        2 => {
-            with_app(|app| app.paused = !app.paused);
-            sync_hook();
-            tray_update(NIM_MODIFY);
-        }
+        2 => set_paused(!paused),
         // SAFETY: our own window; WM_DESTROY does the cleanup.
         3 => unsafe {
             DestroyWindow(hwnd);
@@ -595,10 +837,10 @@ fn tray_menu() {
 }
 
 fn shutdown() {
-    tray_remove();
-    bar::hide();
     let app = APP.with(|cell| cell.try_borrow_mut().ok().and_then(|mut guard| guard.take()));
-    if let Some(mut app) = app {
+    // The keyboard is let go of before anything that can take time (the notification area is
+    // another program): a key pressed while Enye closes must not wait for it.
+    if let Some(app) = &app {
         // SAFETY: handles created by this process.
         unsafe {
             if app.hook != 0 {
@@ -608,6 +850,10 @@ fn shutdown() {
                 UnhookWinEvent(app.event_hook);
             }
         }
+    }
+    tray_remove();
+    bar::hide();
+    if let Some(mut app) = app {
         if let Some(writer) = app.usage_writer.take() {
             let _ = writer.join();
         }
@@ -621,8 +867,33 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: usize, lparam: i
     match msg {
         WM_TIMER if wparam == TIMER_ID => on_timer(),
         MSG_RELOAD => reload(),
+        MSG_RELOADED => {
+            // SAFETY: `lparam` is the box made by `reload`, handed over once. A message with this
+            // number from another program is refused by Windows (it is not in the allowed list).
+            let loaded = unsafe { Box::from_raw(lparam as *mut (Config, config::LoadStatus)) };
+            reloaded(*loaded);
+        }
+        MSG_COMMAND => match wparam {
+            CMD_PAUSE => set_paused(true),
+            CMD_RESUME => set_paused(false),
+            CMD_OPEN_SETTINGS => open_settings(),
+            CMD_PUBLISH => publish(),
+            _ => {}
+        },
+        MSG_PUBLISH => publish(),
+        MSG_REHOOK => sync_hook(),
         WM_TIMER if wparam == USAGE_TIMER_ID => save_usage(),
-        WM_TIMER if wparam == WATCHDOG_TIMER_ID => sync_hook(),
+        WM_TIMER if wparam == WATCHDOG_TIMER_ID => watchdog(),
+        WM_TIMER if wparam == FOREGROUND_RETRY_TIMER_ID => {
+            // SAFETY: timer on our own window; plain query.
+            unsafe {
+                KillTimer(hwnd, FOREGROUND_RETRY_TIMER_ID);
+                let front = GetForegroundWindow();
+                if front != 0 {
+                    on_foreground(front);
+                }
+            }
+        }
         MSG_TRAY => match (lparam as u32) & 0xFFFF {
             WM_RBUTTONUP | WM_CONTEXTMENU => tray_menu(),
             WM_LBUTTONDBLCLK => open_settings(),
@@ -635,7 +906,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: usize, lparam: i
             // SAFETY: ends this thread's message loop.
             unsafe { PostQuitMessage(0) };
         }
-        _ if msg != 0 && msg == TASKBAR_CREATED.load(Ordering::Relaxed) => tray_update(NIM_ADD),
+        _ if msg != 0 && msg == TASKBAR_CREATED.load(Ordering::Relaxed) => {
+            // The Explorer started again: whatever icon there was is gone.
+            TRAY_SHOWN.store(false, Ordering::Relaxed);
+            tray_sync();
+        }
         // SAFETY: default handling.
         _ => return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }
@@ -648,8 +923,11 @@ pub fn init(resident: bool) -> Result<(), &'static str> {
     // SAFETY: standard window setup with NUL-terminated names; the mutex is held until exit.
     unsafe {
         if resident {
-            CreateMutexW(std::ptr::null(), 0, wide("Local\\EnyeAgentInstance").as_ptr());
-            if GetLastError() == ERROR_ALREADY_EXISTS {
+            let mutex = CreateMutexW(std::ptr::null(), 0, wide("Local\\EnyeAgentInstance").as_ptr());
+            let error = GetLastError();
+            // No handle at all, or "access denied", is what a copy running as administrator gives to
+            // one that is not: also "already running".
+            if mutex == 0 || error == ERROR_ALREADY_EXISTS || error == ERROR_ACCESS_DENIED || sys::agent_running() {
                 return Err("already running");
             }
         }
@@ -688,10 +966,15 @@ pub fn init(resident: bool) -> Result<(), &'static str> {
             return Err("could not create the windows");
         }
         MAIN_HWND.store(hwnd, Ordering::Relaxed);
+        // If this copy runs as administrator, Windows would drop what the settings window (which
+        // does not) posts to it, and a saved change would never be applied. Let those through.
+        for message in [MSG_RELOAD, MSG_COMMAND, WM_CLOSE] {
+            ChangeWindowMessageFilterEx(hwnd, message, MSGFLT_ALLOW, std::ptr::null_mut());
+        }
 
         let dir = config::config_dir();
-        let (cfg, _) = config::load(&dir);
-        if !cfg.sort_by_usage {
+        let (cfg, status) = config::load(&dir);
+        if !cfg.sort_by_usage && status != config::LoadStatus::Unreadable {
             // Promised: with sorting by usage off nothing about the picks stays on disk, also when
             // it was turned off while Enye was not running.
             let _ = std::fs::remove_file(dir.join(USAGE_FILE));
@@ -712,6 +995,13 @@ pub fn init(resident: bool) -> Result<(), &'static str> {
             paused: false,
             forced: !resident,
             gesture_window: 0,
+            armed_window: 0,
+            last_held: None,
+            refused_window: 0,
+            counts: Counts::default(),
+            published: String::new(),
+            config_unread: status == config::LoadStatus::Unreadable,
+            input_seen: 0,
             dir,
             cfg,
         };
@@ -724,7 +1014,8 @@ pub fn init(resident: bool) -> Result<(), &'static str> {
                 Ordering::Relaxed,
             );
             TASKBAR_CREATED.store(RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), Ordering::Relaxed);
-            tray_update(NIM_ADD);
+            ChangeWindowMessageFilterEx(hwnd, TASKBAR_CREATED.load(Ordering::Relaxed), MSGFLT_ALLOW, std::ptr::null_mut());
+            tray_sync();
             let event_hook = SetWinEventHook(
                 EVENT_SYSTEM_FOREGROUND,
                 EVENT_SYSTEM_FOREGROUND,
@@ -754,6 +1045,12 @@ pub fn quit() {
 
 pub fn run() -> i32 {
     if init(true).is_err() {
+        // Enye is already running: starting it again is how the settings are opened, above all
+        // when the icon is hidden. The copy that runs opens them, so a second copy from another
+        // folder never edits a configuration that is not the one in use.
+        // SAFETY: plain call; it lets the running copy bring its window to the front.
+        unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+        sys::agent_command(CMD_OPEN_SETTINGS);
         return 0;
     }
     // SAFETY: the classic message loop; `message` is written by GetMessageW before use.
@@ -767,6 +1064,56 @@ pub fn run() -> i32 {
     0
 }
 
+/// `enye --state`: what the running copy says about itself, one fact per line. Exit code 0 if a
+/// copy is running, 1 if none is.
+pub fn print_state() -> i32 {
+    use enye_core::status::Agent;
+    // The counts are published when something changes; ask for them as they are now.
+    if sys::agent_command(CMD_PUBLISH) {
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+    match sys::agent_status() {
+        Agent::Stopped => {
+            println!("stopped");
+            1
+        }
+        Agent::Older => {
+            println!("running\nversion\tolder than 0.2.0: it does not say more");
+            0
+        }
+        Agent::Running(status) => {
+            let state = match (status.enabled, status.paused) {
+                (false, _) => "off",
+                (true, true) => "paused",
+                (true, false) => "running",
+            };
+            let yes = |on: bool| if on { "yes" } else { "no" };
+            println!("{state}");
+            let program = sys::agent_exe_path();
+            // The folder the running copy reads, which is not this one's when they are two copies.
+            let settings = config::resolve_config_dir(
+                std::env::var_os("ENYE_CONFIG_DIR").map(PathBuf::from),
+                std::path::Path::new(&program).parent(),
+                std::env::var_os("APPDATA").map(PathBuf::from),
+            );
+            println!("program\t{program}");
+            println!("settings\t{}", settings.display());
+            println!("listening\t{}", yes(status.listening));
+            println!("tray icon\t{}", yes(status.tray_icon));
+            match status.held {
+                Some((why, program)) => println!("last not listening in\t{program}\t{}", why.code()),
+                None => println!("last not listening in\t-"),
+            }
+            let c = status.counts;
+            println!(
+                "since it started\ttriggers {}\tbars {}\tinserted {}\tdropped by a window change {}\trefused in full screen {}",
+                c.triggers, c.bars, c.picks, c.focus_lost, c.fullscreen
+            );
+            0
+        }
+    }
+}
+
 /// Prints how the given executable path would be treated with the current configuration.
 pub fn check_game(path: &str) -> i32 {
     let (cfg, _) = config::load(&config::config_dir());
@@ -778,4 +1125,29 @@ pub fn check_game(path: &str) -> i32 {
         games.len()
     );
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{pause_label, start_surface};
+
+    #[test]
+    fn the_pause_entry_names_the_action_while_working_and_the_state_while_paused() {
+        assert_eq!(pause_label(false, true), "Pausar");
+        assert_eq!(pause_label(true, true), "Pausado");
+        assert_eq!(pause_label(false, false), "Pause");
+        assert_eq!(pause_label(true, false), "Paused");
+    }
+
+    #[test]
+    fn start_and_search_are_one_place_for_a_gesture() {
+        assert!(start_surface(
+            r"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe"
+        ));
+        assert!(start_surface(
+            r"C:\Windows\SystemApps\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\StartMenuExperienceHost.exe"
+        ));
+        assert!(!start_surface(r"C:\Windows\explorer.exe"));
+        assert!(!start_surface(""));
+    }
 }

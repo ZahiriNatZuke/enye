@@ -32,7 +32,9 @@ impl Held {
     }
 
     fn from_code(code: &str) -> Option<Self> {
-        [Held::Excluded, Held::WindowsGame, Held::GameFolder, Held::Fullscreen].into_iter().find(|h| h.code() == code)
+        [Held::Excluded, Held::WindowsGame, Held::GameFolder, Held::Fullscreen]
+            .into_iter()
+            .find(|h| h.code() == code)
     }
 }
 

@@ -212,7 +212,9 @@ impl Config {
                 merged[&name] = default;
             }
         }
-        serde_json::from_value::<Config>(merged).map(Config::sanitize).map_err(|e| e.to_string())
+        serde_json::from_value::<Config>(merged)
+            .map(Config::sanitize)
+            .map_err(|e| e.to_string())
     }
 
     pub fn to_json(&self) -> String {
