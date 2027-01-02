@@ -19,7 +19,8 @@ function Get-Installed { Get-Process enye, enye-settings -ErrorAction SilentlyCo
 function Stop-Enye {
     # Any copy can ask the running one to leave, also a portable copy started from another folder.
     $asker = @($agent, (Join-Path $source 'enye.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1
-    if ($asker) { & $asker --quit | Out-Null }
+    # If that copy cannot be run right now (something holds the file), the wait below still ends what is running.
+    if ($asker) { try { & $asker --quit | Out-Null } catch { } }
     $deadline = (Get-Date).AddSeconds(5)
     while ((Get-Installed) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
     Get-Installed | Stop-Process -Force
