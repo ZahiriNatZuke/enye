@@ -39,3 +39,7 @@ stopped and what remains. -->
   saves a first page in the web interface. Remaining: push `docs/wiki/*.md` (not `README.md`) to `enye.wiki.git`,
   clone it to confirm, mark T4 and REQ-002, approve `quality`, set the review verdict to conforms-with-notes, approve
   `conformance` and `memory`, close.
+- L3 2027-01-01 The owner created the first wiki page; the guide was pushed and cloned back (REQ-002, T4). Extra
+  verification: exclusive full screen with a real Direct3D program, start with Windows from a network drive, 40
+  self-tests looking for the isolated delay, and a run on Windows Server 2022, which found F-29 (fixed in 0.1.2).
+  Nothing remains.

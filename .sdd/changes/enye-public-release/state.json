@@ -4,9 +4,9 @@
   "title": "Enye: public repository, CI and signed releases",
   "mode": "standard",
   "traceability": "strict",
-  "status": "verifying",
+  "status": "closed",
   "createdAt": "2027-01-01T21:57:07.663Z",
-  "updatedAt": "2027-01-01T23:42:18.827Z",
+  "updatedAt": "2027-01-02T00:08:19.681Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -21,22 +21,22 @@
       "actor": "user"
     },
     "quality": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2027-01-02T00:08:05.824Z",
+      "evidence": "sdd check green; 51 tests, clippy, fmt, build, repository rules, self-tests and 36 window checks pass; CI green on every merged commit; see verification.md",
+      "actor": "user"
     },
     "conformance": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2027-01-02T00:08:19.228Z",
+      "evidence": "Deep review: 2 clean-context judges + security reviewer; verdict conforms-with-notes; 28 of 29 findings fixed (v0.1.1, v0.1.2), 1 kept with its reason (review.md)",
+      "actor": "user"
     },
     "memory": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2027-01-02T00:08:06.503Z",
+      "evidence": "Obsidian note projects/enye/overview.md verified 2027-01-01; handoff.md written; project pointer and feedback memory updated; no secrets or personal data",
+      "actor": "user"
     }
   },
   "history": [
@@ -112,6 +112,51 @@
       "to": "verifying",
       "at": "2027-01-01T23:42:18.827Z",
       "reason": "Implementation complete: v0.1.0 and v0.1.1 published; only the wiki push waits for the owner"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2027-01-02T00:08:05.824Z",
+      "evidence": "sdd check green; 51 tests, clippy, fmt, build, repository rules, self-tests and 36 window checks pass; CI green on every merged commit; see verification.md",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2027-01-02T00:08:06.054Z",
+      "reason": "All tasks closed; wiki published"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2027-01-02T00:08:06.503Z",
+      "evidence": "Obsidian note projects/enye/overview.md verified 2027-01-01; handoff.md written; project pointer and feedback memory updated; no secrets or personal data",
+      "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2027-01-02T00:08:19.228Z",
+      "evidence": "Deep review: 2 clean-context judges + security reviewer; verdict conforms-with-notes; 28 of 29 findings fixed (v0.1.1, v0.1.2), 1 kept with its reason (review.md)",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2027-01-02T00:08:19.446Z",
+      "reason": "All gates approved"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2027-01-02T00:08:19.681Z",
+      "reason": "Published, verified, reviewed and patched; guide in the wiki"
     }
   ]
 }

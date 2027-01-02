@@ -66,7 +66,7 @@ Follow the Spacewise layout, simplified to what Enye has. Revised after plan rev
   - Files or modules: Git history, GitHub settings
   - Verification: `gh repo view`, CI of `main` green, Gitleaks on the history
   - Depends on: T2
-- [ ] T4 — Wiki pages in both languages (REQ-002)
+- [x] T4 — Wiki pages in both languages (REQ-002)
   - Files or modules: `docs/wiki/`, wiki repository
   - Verification: clone of the wiki lists the pages
   - Depends on: T3
