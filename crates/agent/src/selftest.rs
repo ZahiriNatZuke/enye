@@ -511,10 +511,8 @@ pub fn run(mode: Option<&str>) -> i32 {
         pump(400);
         t.key(trigger, false);
         t.key(U, false);
-        t.expect_text(
-            "a second tap before the bar opens moves the selection",
-            if space { "ü" } else { "ú" },
-        );
+        // Both triggers start at the first choice ("start from the left" is on by default) and step to the second.
+        t.expect_text("a second tap before the bar opens moves the selection", "ü");
 
         t.key(N, true);
         t.key(trigger, true);
