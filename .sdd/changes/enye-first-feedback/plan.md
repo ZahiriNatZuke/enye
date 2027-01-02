@@ -51,39 +51,39 @@
   - Files or modules: `crates/core/src/machine.rs`, `crates/agent/src/app.rs`, `selftest.rs`, `win.rs`, `scripts/gesture-test.*`
   - Verification: unit tests; `enye.exe --selftest space|arrows`; `gesture-test.ps1` in the address bar with completion
   - Depends on: none
-- [ ] T1 — Core: new configuration fields, placement function with tests, message numbers, state and command helpers (REQ-004, REQ-006, REQ-010, REQ-015)
+- [x] T1 — Core: new configuration fields, placement function with tests, message numbers, state and command helpers (REQ-004, REQ-006, REQ-010, REQ-015)
   - Files or modules: `crates/core/src/config.rs`, `place.rs` (new), `lib.rs`, `sys.rs`
   - Verification: `cargo test -p enye-core`
   - Depends on: none
-- [ ] T2 — Agent: caret lookup in two steps with its second thread, bar anchored to it, late answers dropped (REQ-004, REQ-005)
+- [x] T2 — Agent: caret lookup in two steps with its second thread, bar anchored to it, late answers dropped (REQ-004, REQ-005)
   - Files or modules: `crates/agent/src/caret.rs` (new), `bar.rs`, `app.rs`, `win.rs`, `selftest.rs`
   - Verification: self-test cases: caret of the own box (Win32), the same forced through accessibility, a window on another thread that does not answer; manual in Notepad and Edge
   - Depends on: T1
-- [ ] T3 — Agent: optional tray icon (reload, Explorer restart), menu label, state and commands, second launch, `--pause`, `--resume`, `--state` (REQ-006, REQ-007, REQ-009, REQ-010, REQ-015)
+- [x] T3 — Agent: optional tray icon (reload, Explorer restart), menu label, state and commands, second launch, `--pause`, `--resume`, `--state` (REQ-006, REQ-007, REQ-009, REQ-010, REQ-015)
   - Files or modules: `crates/agent/src/app.rs`, `main.rs`, `win.rs`
   - Verification: unit test of the label and of the state bits; `--state`, `--pause`, `--resume` and a second launch against a test agent
   - Depends on: T1
-- [ ] T4 — Settings backend: agent state, pause and resume, foreground program, minimise to tray (REQ-008, REQ-010, REQ-015)
+- [x] T4 — Settings backend: agent state, pause and resume, foreground program, minimise to tray (REQ-008, REQ-010, REQ-015)
   - Files or modules: `crates/settings/src/main.rs`
   - Verification: through T5 and T6
   - Depends on: T1
-- [ ] T5 — Window: own drop-down, with `ui-check.mjs` and `shots.mjs` moved to it (REQ-001)
+- [x] T5 — Window: own drop-down, with `ui-check.mjs` and `shots.mjs` moved to it (REQ-001)
   - Files or modules: `crates/settings/ui/app.js`, `app.css`, `i18n.js`, `scripts/ui-check.mjs`, `scripts/shots.mjs`
   - Verification: `node scripts/ui-check.mjs`
   - Depends on: none
-- [ ] T6 — Window: switches for the caret and the tray icon, state under the name and notices (paused, not listening here and why), entries for the two existing options, texts in both languages, with their checks; the checks find controls by name, not by position (REQ-002, REQ-003, REQ-004, REQ-006, REQ-010, REQ-011, REQ-015)
+- [x] T6 — Window: switches for the caret and the tray icon, state under the name and notices (paused, not listening here and why), entries for the two existing options, texts in both languages, with their checks; the checks find controls by name, not by position (REQ-002, REQ-003, REQ-004, REQ-006, REQ-010, REQ-011, REQ-015)
   - Files or modules: `crates/settings/ui/app.js`, `app.css`, `i18n.js`, `scripts/ui-check.mjs`
   - Verification: `node scripts/ui-check.mjs`, with its own agent for the state checks
   - Depends on: T3, T4, T5
-- [ ] T7 — Checks of the whole: minimise (the script minimises with `ShowWindow` through PowerShell, on a window of its own), Impeccable review of the window, measurement at rest of the built agent with the caret option off and on (REQ-005, REQ-008, REQ-012)
+- [x] T7 — Checks of the whole: minimise (the script minimises with `ShowWindow` through PowerShell, on a window of its own), Impeccable review of the window, measurement at rest of the built agent with the caret option off and on (REQ-005, REQ-008, REQ-012)
   - Files or modules: `scripts/ui-check.mjs`, `.github/workflows/ci.yml`
   - Verification: the checks themselves, locally and on both CI images
   - Depends on: T2, T3, T6
-- [ ] T8 — Blind functional review: three clean-context reviewers, every finding fixed or answered (REQ-016)
+- [x] T8 — Blind functional review: three clean-context reviewers, every finding fixed or answered (REQ-016)
   - Files or modules: whatever the findings touch
   - Verification: table of findings in `review.md` with the outcome of each; the checks again
   - Depends on: T0
-- [ ] T9 — Guide in both languages, READMEs, changelog, screenshots (REQ-011)
+- [x] T9 — Guide in both languages, READMEs, changelog, screenshots (REQ-011)
   - Files or modules: `docs/wiki/*`, `README*.md`, `CHANGELOG.md`, `docs/images/*`, `docs/portable-readme.txt`
   - Verification: `node scripts/check-repo.mjs`
   - Depends on: T6, T8
