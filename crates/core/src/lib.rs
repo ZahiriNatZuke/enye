@@ -6,6 +6,8 @@ pub mod game;
 pub mod import;
 pub mod keys;
 pub mod machine;
+pub mod place;
+pub mod status;
 pub mod tables;
 pub mod usage;
 
@@ -14,5 +16,11 @@ pub mod sys;
 
 /// Window class of the resident agent; the settings window uses it to find the agent.
 pub const AGENT_WINDOW_CLASS: &str = "EnyeAgentWindow";
+// Messages other programs post to the agent's window. Numbers below `WM_APP + 16` are the agent's own.
 /// `WM_APP + 1`: the configuration file changed, reload it.
 pub const MSG_RELOAD: u32 = 0x8000 + 1;
+/// `WM_APP + 16`: do what `wparam` says (`CMD_*`).
+pub const MSG_COMMAND: u32 = 0x8000 + 16;
+pub const CMD_PAUSE: usize = 1;
+pub const CMD_RESUME: usize = 2;
+pub const CMD_OPEN_SETTINGS: usize = 3;

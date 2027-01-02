@@ -70,6 +70,8 @@ pub struct Config {
     /// Hold time of the letter alone, used by the `hold` trigger.
     pub hold_delay_ms: u32,
     pub position: Position,
+    /// Show the bar next to the text caret when the program in front reports one; `position` is the fallback.
+    pub at_caret: bool,
     pub sets: Vec<String>,
     pub custom: BTreeMap<String, Vec<String>>,
     pub sort_by_usage: bool,
@@ -83,6 +85,8 @@ pub struct Config {
     pub excluded_apps: Vec<String>,
     pub language: Language,
     pub theme: Theme,
+    /// Show the icon in the notification area. Without it Enye keeps working.
+    pub tray_icon: bool,
 }
 
 impl Default for Config {
@@ -94,6 +98,7 @@ impl Default for Config {
             input_delay_ms: 300,
             hold_delay_ms: 500,
             position: Position::TopCenter,
+            at_caret: false,
             sets: vec!["es".to_string()],
             custom: BTreeMap::new(),
             sort_by_usage: true,
@@ -107,6 +112,7 @@ impl Default for Config {
             excluded_apps: Vec::new(),
             language: Language::Auto,
             theme: Theme::Auto,
+            tray_icon: true,
         }
     }
 }
@@ -285,6 +291,8 @@ mod tests {
         let cfg = Config {
             trigger: Trigger::Both,
             position: Position::BottomRight,
+            at_caret: true,
+            tray_icon: false,
             sets: vec!["es".into(), "currency".into()],
             custom: BTreeMap::from([("z".to_string(), vec!["ž".to_string()])]),
             excluded_apps: vec!["game.exe".into()],
@@ -336,6 +344,16 @@ mod tests {
         assert_eq!(cfg.trigger, Trigger::Arrows);
         assert_eq!(cfg.input_delay_ms, 300);
         assert_eq!(cfg.sets, ["es"]);
+    }
+
+    /// A file written by 0.1.x has neither field: the bar stays where it was and the icon stays.
+    #[test]
+    fn a_file_from_an_older_version_keeps_the_old_behaviour() {
+        let cfg = Config::from_json(r#"{"version":1,"position":"bottom-center"}"#).unwrap();
+        assert!(!cfg.at_caret);
+        assert!(cfg.tray_icon);
+        let text = serde_json::to_string(&Config::default()).unwrap();
+        assert!(text.contains(r#""atCaret":false"#) && text.contains(r#""trayIcon":true"#), "{text}");
     }
 
     #[test]
