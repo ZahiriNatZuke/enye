@@ -64,6 +64,7 @@ try {
   await ev(`change({ language: 'es', theme: 'light' })`); await saved();
   check('spanish texts', (await ev(`[...document.querySelectorAll('.nav-item')][1].textContent`)).includes('Activación'));
   check('page background is solid only without Mica', (await ev(`document.documentElement.classList.contains('solid') === !state.mica`)));
+  results.push('INFO  ' + (await ev(`'Mica available: ' + state.mica + '; background painted by the page: ' + getComputedStyle(document.body).backgroundColor + '; ' + navigator.userAgent.replace(/^.*(Windows NT [0-9.]+).*(Edg\\/[0-9.]+).*$/, '$1, $2')`)));
   // Screenshots cannot see Mica, so the rest of the run uses the page's own background, as on Windows 10.
   await ev(`state.mica = false; render(); 1`);
   for (const page of ['general', 'activation', 'characters', 'bar', 'games', 'about']) { await go(page); await shot('light-' + page); }
