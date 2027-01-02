@@ -91,18 +91,27 @@ function Wait-Settings-Window([int]$seconds) {
     do { Start-Sleep -Milliseconds 500; $found = Settings-Windows } while (-not $found -and (Get-Date) -lt $deadline)
     $found
 }
-# A text box of this script. The person types the gesture in it and the script reads what arrived.
-function Typed([string]$ask, [int]$seconds = 40) {
-    $form = New-Object System.Windows.Forms.Form -Property @{ Text = 'Enye check: type here'; Width = 520; Height = 130; TopMost = $true; StartPosition = 'CenterScreen' }
-    $box = New-Object System.Windows.Forms.TextBox -Property @{ Left = 12; Top = 12; Width = 480; Font = (New-Object System.Drawing.Font('Segoe UI', 16)) }
-    $form.Controls.Add($box); $form.Show(); $form.Activate(); $box.Focus() | Out-Null
-    Say ">> $ask  (you have $seconds seconds; click the box first if it lost the focus)"
-    $deadline = (Get-Date).AddSeconds($seconds); $last = ''; $since = Get-Date
-    while ((Get-Date) -lt $deadline) {
-        [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50
-        if ($box.Text -ne $last) { $last = $box.Text; $since = Get-Date }
-        # Done when something was typed and nothing changed for two seconds.
-        if ($last -and ((Get-Date) - $since).TotalSeconds -gt 2) { break }
+# A text box of this script, with the instruction written in the window itself. The person types the gesture in it
+# and the script reads what arrived. A wrong result clears the box and asks again, up to three times.
+function Typed([string]$ask, [string]$expected, [int]$seconds = 60) {
+    $form = New-Object System.Windows.Forms.Form -Property @{ Text = 'Enye check'; Width = 760; Height = 230; TopMost = $true; StartPosition = 'CenterScreen' }
+    $label = New-Object System.Windows.Forms.Label -Property @{ Left = 12; Top = 10; Width = 720; Height = 90; Text = $ask; Font = (New-Object System.Drawing.Font('Segoe UI', 13)) }
+    $box = New-Object System.Windows.Forms.TextBox -Property @{ Left = 12; Top = 110; Width = 720; Font = (New-Object System.Drawing.Font('Segoe UI', 18)) }
+    $form.Controls.Add($label); $form.Controls.Add($box); $form.Show(); $form.Activate(); $box.Focus() | Out-Null
+    Say ">> $ask  (in the window that opened; up to three tries)"
+    $last = ''
+    foreach ($try in 1..3) {
+        $deadline = (Get-Date).AddSeconds($seconds); $last = ''; $since = Get-Date
+        while ((Get-Date) -lt $deadline) {
+            [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50
+            if ($box.Text -ne $last) { $last = $box.Text; $since = Get-Date }
+            # Done when something was typed and nothing changed for two seconds.
+            if ($last -and ((Get-Date) - $since).TotalSeconds -gt 2) { break }
+        }
+        if ($last -eq $expected -or $try -eq 3) { break }
+        Say "   try ${try}: the box received '$last'"
+        $label.Text = "That was not it (the box got '$last'). Once more, slowly: $ask"
+        $box.Text = ''; $box.Focus() | Out-Null
     }
     $form.Close(); $form.Dispose()
     $last
@@ -167,12 +176,27 @@ finally { Remove-Item -LiteralPath `$stage -Recurse -Force }
     $probe = (& $built --probe space n 700 | Out-String).Trim()
     Check 'a gesture injected by a program without rights opens no bar and types only what it sent' ($probe -match 'text="n "' -and $probe -match 'bar=false') $probe
 
-    Step 'Keys of the keyboard work'
-    $typed = Typed 'In the box that opened: hold the N key, press Space, release both. Once.'
-    Check 'the gesture typed by a person inserts the character, and never a text planted in the settings' ($typed -eq [string][char]0x1E45) "the box received '$typed' (expected the n with a dot above, the first of 'my characters')"
-    Say '>> Now try it where only an Enye with administrator rights reaches: open the Task Manager (Ctrl+Shift+Esc), click its search box, hold N and press Space.'
-    $answer = Read-Host '   Did the bar open and the character get typed there? (y/n)'
-    Check 'the gesture works inside a window that runs as administrator' ($answer -match '^[ysYS]') "answered '$answer'"
+    Step 'Keys of the keyboard work, with every way of opening the bar'
+    $dotted = [string][char]0x1E45
+    $ways = @(
+        @{ Trigger = 'space'; Ask = 'Hold the N key down, press Space, then release both.'; Elevated = $true },
+        @{ Trigger = 'arrows'; Ask = 'Hold the N key down, press the RIGHT ARROW, then release both.' },
+        @{ Trigger = 'hold'; Ask = 'Hold the N key down and wait until the bar appears (about one second). Press the RIGHT ARROW once. Release N.'; Elevated = $true },
+        @{ Trigger = 'both'; Ask = 'Hold the N key down, press Space, then release both.' }
+    )
+    foreach ($way in $ways) {
+        Write-Settings ($testSettings -replace '"trigger":"space"', ('"trigger":"' + $way.Trigger + '","holdDelayMs":500'))
+        Reload
+        $typed = Typed $way.Ask $dotted
+        Check "activation '$($way.Trigger)': the gesture typed by a person inserts the character, and never a text planted in the settings" ($typed -eq $dotted) "the box received '$typed' (expected the n with a dot above, the first of 'my characters')"
+        if ($way.Elevated) {
+            Say ">> Now the same where only an Enye with administrator rights reaches: open the Task Manager (Ctrl+Shift+Esc), click its search box and do this: $($way.Ask)"
+            $answer = Read-Host '   Did the bar open and the character get typed there? (y/n)'
+            Check "activation '$($way.Trigger)': the gesture works inside a window that runs as administrator" ($answer -match '^[ysYS]') "answered '$answer'"
+        }
+    }
+    Write-Settings $testSettings
+    Reload
 
     Step 'Nothing is written'
     Start-Sleep -Seconds 4
