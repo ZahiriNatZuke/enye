@@ -5,6 +5,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.1] - 2027-01-02
+
+### Changed
+
+- **Just hold the letter**: the bar now opens with the first variant already selected, as with Space and the arrows.
+  Hold `o`, release it when the bar shows and you get `ó`, with no other key. `Esc` keeps the plain letter.
+
 ## [0.4.0] - 2027-01-02
 
 ### Added

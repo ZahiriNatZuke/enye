@@ -28,7 +28,8 @@ En **Configuración → Activación** puedes elegir:
 - **Flechas izquierda o derecha**: mantén la letra y pulsa una flecha.
 - **Espacio o flechas**: cualquiera de las dos.
 - **Solo mantener la letra**: la barra aparece tras mantener la letra sola un rato. La letra no se repite mientras la
-  mantienes, y no se escribe nada si no eliges un carácter.
+  mantienes. La primera variante ya sale elegida: suelta la letra para escribirla, o pulsa `Esc` para dejar la letra
+  normal.
 
 ## Teclear rápido
 
