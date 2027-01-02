@@ -53,3 +53,7 @@ stopped and what remains. -->
   > Owner, in writing: "Revisar los inputs de tipo options el menu que se despliega no esta en la linea de diseño de la app"; "deberia tener una especio de ordenamiento de las opciones segun las que mas utilice el usuario, eso a conveniencia del usuario"; "y ademas de tener la opcion de que no quede en el system tray, pero que igualmente siga funcionando en segundo plano"; "y la opcion del menu contextual del sistem tray de pausar el servicio diga pausar o pausado, y que se vea reflejado en la ui".
   >
   > Tester, by voice (summary): besides the fixed positions, an option for the bar to appear right above or below the place where one is typing, depending on the room left on the screen, so the eyes do not have to move; holding the letter for about a second should work without any modifier key; minimising the window should send it to the system tray, as closing does.
+- L2 2027-01-02 The owner added: an option to hide the tray icon, the tray entry "Pausar"/"Pausado" shown in the
+  window, a report that Enye "does not work" in the search box of the Explorer, in the address bar of Chrome and in
+  Telegram Web (one cause found and fixed: fields that complete what is typed; the rest not reproduced), a blind
+  functional review before the release, and a single version: 0.2.0, with no 0.1.3 in between.

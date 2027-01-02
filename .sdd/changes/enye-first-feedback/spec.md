@@ -27,14 +27,15 @@ sends it to the tray, and the two options people asked for without knowing they 
 - **REQ-005** — Looking for the caret never delays a key: nothing of it runs inside the keyboard hook, and a program
   that does not answer cannot block the keyboard thread.
   - Request: derived: the bar at the caret must not make typing worse than in 0.1.2
-  - Verify: cmd `enye.exe --selftest space` (slowest key unchanged with the option on); review of the threading
+  - Verify: cmd `enye.exe --selftest space` (a case that goes through the accessibility path and a case with a window that does not answer: keys keep their time and the bar shows at the fixed position); review of the threading
 - **REQ-006** — A switch hides the tray icon. Enye keeps working without it, the change applies without restarting,
   and the switch says how to open the settings afterwards.
   - Request: "y ademas de tener la opcion de que no quede en el system tray, pero que igualmente siga funcionando en segundo plano"
   - Verify: cmd `enye.exe --state` reports the icon hidden and the probe still types an accent; manual look at the tray
-- **REQ-007** — Starting `enye.exe` while Enye is already running opens the settings window.
-  - Request: derived: without the tray icon there must still be a way into the settings
-  - Verify: cmd second launch with an agent running opens `enye-settings.exe`
+- **REQ-007** — Starting `enye.exe` while Enye is already running opens the settings window, and the window says how
+  to exit Enye when the tray icon is hidden.
+  - Request: derived: without the tray icon there must still be a way into the settings and out of Enye
+  - Verify: cmd a second `enye.exe` with a test agent running makes a settings window appear in the foreground
 - **REQ-008** — Minimising the settings window while the tray icon is shown closes the window and leaves Enye in the
   tray. With the icon hidden, or with Enye not running, minimising behaves as in any window.
   - Request: "minimising the window should send it to the system tray, as closing does"
@@ -56,6 +57,18 @@ sends it to the tray, and the two options people asked for without knowing they 
   private memory and no CPU at rest. The new window controls pass an Impeccable review.
   - Request: derived: the owner's rules that something new cannot be worse than what it replaces and that an interface is reviewed before it is presented
   - Verify: cmd measurement of the installed agent at rest; review with the Impeccable skill
+- **REQ-014** — In a field that completes what is being typed (the address bar of a browser, the Run box, the address
+  bar of the Explorer) the gesture leaves the chosen character alone, not the letter next to it.
+  - Request: "en la barra de búsqueda de Windows, del menú inicio no funciona, tampoco en la de Chrome, seguramente la causa sea la misma. Resuelve eso y busca otros fallos similares que puedan haber"
+  - Verify: test unit tests with a simulated field that completes; cmd `enye.exe --selftest` (a real text box that completes paths); cmd `scripts/gesture-test.ps1 -Target omnibox -Visit …`
+- **REQ-015** — When Enye is not listening in the program in front (excluded application, game, exclusive full screen,
+  paused, turned off), the settings window and `enye.exe --state` say so and say why, naming the program.
+  - Request: "Cristhiam me dice que […] no funciona" and "en el telegram web tampoco": a report that could not be reproduced and that nothing in the program helps to explain
+  - Verify: cmd `node scripts/ui-check.mjs` with an agent and an excluded test program in front; cmd `enye.exe --state`
+- **REQ-016** — Before the release, clean-context reviewers go through the whole functional side of the program
+  looking for silent failures, and every finding is fixed or answered with its reason.
+  - Request: "tú investigas tanto esos casos de error como otros errores silenciosos que no se han identificado aún, con alguna revisión [adversarial con agentes ciegos] de todo el tema funcional de la aplicación, y todo lo que encuentres por el camino […] se corrige o se hace antes de la versión nueva"
+  - Verify: review three blind reports and the table of findings with the outcome of each
 - **REQ-013** — Version 0.2.0 is published with its attestation and checksums, verified like the earlier ones and
   installed on the owner's PC.
   - Request: "si arranca con todos eso cambios para sacarlos en la version 0.2.0"
@@ -96,7 +109,12 @@ sends it to the tray, and the two options people asked for without knowing they 
 ## Edge cases and failure behavior
 
 - A caret rectangle that is empty, or outside every monitor, counts as unknown.
-- If the accessibility answer arrives after the bar is already shown at the fixed position, the bar moves once.
+- If the accessibility answer arrives after the bar is already shown at the fixed position, the bar moves once, and
+  only if the answer belongs to the gesture and the window that are still on screen.
+- Minimising does not close the window while a change is being saved, a save has failed, an undo notice is open or
+  text is half typed in a box; then it behaves as in any window. Win+M and "show desktop" count as minimising.
+- In a field that is already at its length limit when the letter is typed, the replacement erases one character too
+  many (the field refuses the extra copy of the letter). This is a known limit, stated in the guide.
 - A foreground program that never answers leaves the lookup thread waiting; later lookups are skipped while it waits,
   and the bar keeps using the fixed position. The keyboard is not affected.
 - A bar wider than the room beside the caret is clamped to the work area, as the fixed positions already do.
@@ -121,6 +139,7 @@ sends it to the tray, and the two options people asked for without knowing they 
 ## Non-goals
 
 - Changing the default trigger or the default position.
+- A list of programs that are never games: nothing shows yet that the report behind REQ-015 comes from game mode.
 - Finding the caret through UI Automation text patterns, or inside terminals that report none.
 - A tray icon for the settings window, a pause with a timer, or pausing per application.
 - An installer or automatic updates.
