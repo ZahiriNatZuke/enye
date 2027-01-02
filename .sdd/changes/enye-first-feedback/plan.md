@@ -87,10 +87,18 @@
   - Files or modules: `docs/wiki/*`, `README*.md`, `CHANGELOG.md`, `docs/images/*`, `docs/portable-readme.txt`
   - Verification: `node scripts/check-repo.mjs`
   - Depends on: T6, T8
-- [ ] T10 — Version 0.2.0: pull request, tag, release, verification, install on the owner's PC with the measurement at rest repeated, wiki (REQ-012, REQ-013)
+- [x] T10 — Version 0.2.0: pull request, tag, release, verification, install on the owner's PC with the measurement at rest repeated, wiki (REQ-012, REQ-013)
   - Files or modules: `Cargo.toml`, `Cargo.lock`, `tauri.conf.json`, `enye.rc`, `enye.manifest`
   - Verification: as for 0.1.2
   - Depends on: T7, T9
+- [x] T11 — Fix what the result and security reviews found after the release (REQ-001, REQ-002, REQ-003, REQ-004, REQ-008, REQ-012, REQ-015)
+  - Files or modules: `crates/agent/src/app.rs`, `crates/core/src/sys.rs`, `crates/settings/ui/`, `scripts/window-check.ps1`, `.github/workflows/ci.yml`
+  - Verification: unit tests, self-test, `ui-check`, `window-check`, CI on both images
+  - Depends on: T10
+- [ ] T12 — Publish the fixes of T11 (REQ-013)
+  - Files or modules: version files, `CHANGELOG.md`
+  - Verification: as for 0.2.0
+  - Depends on: T11 and the owner's decision: he asked for a single new version, and 0.2.0 is already out
 
 ## Test strategy
 

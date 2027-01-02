@@ -383,6 +383,12 @@ fn set_window_theme(window: tauri::WebviewWindow, theme: String) {
 fn main() {
     // One window per configuration: two would overwrite each other's changes. The second one
     // brings the first to the front and ends.
+    // Never as administrator: this window reads and writes a folder any program of the user can
+    // point somewhere else, and starts Enye from a folder any of them can write to.
+    if sys::elevated_by_prompt() {
+        sys::say_not_as_administrator();
+        return;
+    }
     let tag = sys::settings_tag(&config::config_dir());
     if !sys::single_instance(&format!("Local\\EnyeSettings-{tag:016x}")) {
         sys::show_settings_window(tag);

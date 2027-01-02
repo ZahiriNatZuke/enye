@@ -67,6 +67,8 @@ static RELOADED: std::sync::Mutex<Option<(Config, config::LoadStatus)>> = std::s
 /// A read is on its way; a request that arrives meanwhile is done once, after it.
 static RELOADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RELOAD_AGAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// How many times the watchdog ran.
+static WATCH_TICKS: AtomicU32 = AtomicU32::new(0);
 /// Skips the system caret, so the self-test can exercise the accessibility path on a plain text box.
 static ACCESSIBLE_CARET_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -132,6 +134,11 @@ struct App {
     last_held: Option<(Held, String)>,
     /// A refusal by exclusive full screen seen inside the hook; its program is named later.
     refused_window: HWND,
+    /// The key whose hold was refused in full screen, until it is released: its repeats are the
+    /// same refusal, not new ones.
+    refused_key: Option<Key>,
+    /// Full path of the program in `last_held`, to ask again when the settings change.
+    last_held_path: String,
     counts: Counts,
     /// What was last published, so the window title is only written when it changes.
     published: String,
@@ -366,6 +373,9 @@ fn handle_key(info: &KBDLLHOOKSTRUCT, down: bool) -> bool {
             keys: &app.keys,
         };
         let watch_fullscreen = app.cfg.game_mode && app.cfg.detect_fullscreen;
+        if !event.down && app.refused_key == Some(event.key) {
+            app.refused_key = None;
+        }
         // SAFETY: plain query.
         let front = unsafe { GetForegroundWindow() };
         if app.machine.would_trigger(&event) {
@@ -391,8 +401,11 @@ fn handle_key(info: &KBDLLHOOKSTRUCT, down: bool) -> bool {
             }
             if app.fullscreen {
                 app.machine.reset();
-                app.counts.fullscreen = app.counts.fullscreen.saturating_add(1);
-                app.refused_window = front;
+                if app.refused_key != Some(event.key) {
+                    app.refused_key = Some(event.key);
+                    app.counts.fullscreen = app.counts.fullscreen.saturating_add(1);
+                    app.refused_window = front;
+                }
                 return None;
             }
         }
@@ -576,14 +589,9 @@ fn on_foreground(window: HWND) {
             app.games_read_at = time;
         }
         app.verdict = game::classify(&app.cfg, &app.games, &path);
-        let held = match app.verdict {
-            Verdict::Allow => None,
-            Verdict::Excluded => Some(Held::Excluded),
-            Verdict::WindowsGame => Some(Held::WindowsGame),
-            Verdict::GameFolder => Some(Held::GameFolder),
-        };
-        if let Some(held) = held {
+        if let Some(held) = held_for(app.verdict) {
             app.last_held = Some((held, file_name(&path)));
+            app.last_held_path.clone_from(&path);
         }
         match &gesture_path {
             Some(from) if start_surface(from) && start_surface(&path) => {
@@ -606,6 +614,28 @@ fn on_foreground(window: HWND) {
     });
     run_actions(actions.unwrap_or_default());
     sync_hook();
+}
+
+/// Why a verdict keeps Enye from listening, as the settings window names it.
+fn held_for(verdict: Verdict) -> Option<Held> {
+    match verdict {
+        Verdict::Allow => None,
+        Verdict::Excluded => Some(Held::Excluded),
+        Verdict::WindowsGame => Some(Held::WindowsGame),
+        Verdict::GameFolder => Some(Held::GameFolder),
+    }
+}
+
+/// Takes a configuration that was read on another thread, if one is waiting.
+fn take_reloaded() {
+    let loaded = RELOADED.lock().ok().and_then(|mut slot| slot.take());
+    if let Some(loaded) = loaded {
+        RELOADING.store(false, Ordering::Relaxed);
+        reloaded(loaded);
+        if RELOAD_AGAIN.swap(false, Ordering::Relaxed) {
+            reload();
+        }
+    }
 }
 
 /// Every few seconds, and only if the user did something since the last time (a key, the mouse):
@@ -635,13 +665,18 @@ fn watchdog() {
         (active, app.config_unread)
     })
     .unwrap_or((false, false));
+    // A read whose announcement was lost (a full message queue) is taken here, so that reloading
+    // never stays waiting for it.
+    take_reloaded();
     if unread {
         reload();
     }
-    // Only to add an icon that could not be added before: an icon that is there is left alone, so
-    // that nothing is asked of the notification area every few seconds.
+    // An icon that could not be added is tried again every time. One that is there is looked at
+    // once a minute, and only with someone at the computer: Windows can drop it without a word,
+    // and asking the notification area every few seconds is work for nothing.
     let icon_missing = tray_enabled() && with_app(|app| app.cfg.tray_icon) == Some(true) && !TRAY_SHOWN.load(Ordering::Relaxed);
-    if icon_missing {
+    let tick = WATCH_TICKS.fetch_add(1, Ordering::Relaxed);
+    if icon_missing || (active && tick.is_multiple_of(12)) {
         tray_sync();
     }
     if active {
@@ -667,8 +702,13 @@ impl App {
         if cfg.at_caret {
             caret::start();
         }
-        // What was said about the last program Enye held back in came from the old lists.
-        self.last_held = None;
+        // What was said about the last program Enye held back in came from the old settings: it is
+        // asked again with the new ones, and stays only if it is still true.
+        self.last_held = match self.last_held.take() {
+            Some((Held::Fullscreen, program)) => (cfg.game_mode && cfg.detect_fullscreen).then_some((Held::Fullscreen, program)),
+            Some((_, program)) => held_for(game::classify(&cfg, &self.games, &self.last_held_path)).map(|held| (held, program)),
+            None => None,
+        };
         self.cfg = cfg;
     }
 }
@@ -921,18 +961,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: usize, lparam: i
     match msg {
         WM_TIMER if wparam == TIMER_ID => on_timer(),
         MSG_RELOAD => reload(),
-        MSG_RELOADED => {
-            // Anybody can post this number; it only means "look in the slot", which is empty unless
-            // this process filled it.
-            let loaded = RELOADED.lock().ok().and_then(|mut slot| slot.take());
-            if let Some(loaded) = loaded {
-                RELOADING.store(false, Ordering::Relaxed);
-                reloaded(loaded);
-                if RELOAD_AGAIN.swap(false, Ordering::Relaxed) {
-                    reload();
-                }
-            }
-        }
+        // Anybody can post this number; it only means "look in the slot", which is empty unless
+        // this process filled it.
+        MSG_RELOADED => take_reloaded(),
         MSG_COMMAND => match wparam {
             CMD_PAUSE => set_paused(true),
             CMD_RESUME => set_paused(false),
@@ -1066,6 +1097,8 @@ pub fn init(resident: bool) -> Result<(), &'static str> {
             armed_window: 0,
             last_held: None,
             refused_window: 0,
+            refused_key: None,
+            last_held_path: String::new(),
             counts: Counts::default(),
             published: String::new(),
             config_unread: status == config::LoadStatus::Unreadable,
@@ -1115,16 +1148,17 @@ pub fn quit() {
 /// Runs the resident copy. `open` also shows the settings window: it is how the shortcut in the
 /// Start menu starts Enye, so that the user sees something happen.
 pub fn run(open: bool) -> i32 {
-    if !sys::agent_running() && sys::elevated_by_prompt() {
-        // Enye is never run as administrator: see `sys::elevated_by_prompt`. Saying so beats
-        // running with rights that every program able to write to its folders could borrow.
-        let text = if sys::ui_language_is_spanish() {
-            "Enye no se ejecuta como administrador.\n\nÁbrelo de la forma normal, sin «Ejecutar como administrador». No necesita esos permisos, y con ellos cualquier programa que pueda escribir en su carpeta los tendría también."
-        } else {
-            "Enye does not run as administrator.\n\nOpen it the normal way, without \"Run as administrator\". It does not need those rights, and with them any program able to write to its folder would have them too."
-        };
-        // SAFETY: NUL-terminated strings.
-        unsafe { MessageBoxW(0, wide(text).as_ptr(), wide("Enye").as_ptr(), MB_ICONERROR) };
+    if sys::elevated_by_prompt() {
+        // Enye is never run as administrator: see `sys::elevated_by_prompt`. The rights are looked
+        // at before anything else, so that a copy started so never becomes the resident one. With
+        // an Enye already running it does what a second start always does, and ends.
+        if sys::agent_running() {
+            // SAFETY: plain call; it lets the running copy bring its window to the front.
+            unsafe { AllowSetForegroundWindow(sys::agent_pid()) };
+            sys::agent_command(CMD_OPEN_SETTINGS);
+            return 0;
+        }
+        sys::say_not_as_administrator();
         return 1;
     }
     if init(true).is_err() {
