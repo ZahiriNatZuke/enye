@@ -2,10 +2,13 @@
 //!
 //! Classic programs have a system caret and Windows says where it is at once. Browsers and the
 //! programs built on them draw their own; they only tell through accessibility, and that question
-//! is a message to the other program, which may answer late or never. So it is asked from a second
+//! is a message to the other program, which may answer late or never. Browsers answer the older
+//! kind of accessibility; File Explorer, the search of Windows and Telegram only the newer one (see
+//! `uia`), which is asked second. So it is asked from a second
 //! thread: the bar is already on screen at its fixed place and moves if the answer comes in time.
 //! The keyboard never waits for it.
 
+use crate::uia;
 use crate::win::*;
 use enye_core::place::Rect;
 use enye_core::sys::wide;
@@ -26,6 +29,8 @@ struct Request {
 /// The newest question. A newer one replaces an unanswered one: only the last gesture matters.
 static PENDING: Mutex<Option<Request>> = Mutex::new(None);
 static WAKE: Condvar = Condvar::new();
+/// Skips the older accessibility, so the self-test can exercise the newer one on a plain text box.
+static NEWER_ONLY: AtomicBool = AtomicBool::new(false);
 static STARTED: AtomicBool = AtomicBool::new(false);
 /// The last answer, picked up by the window procedure when the message arrives.
 static ANSWER: Mutex<Option<(u32, Rect)>> = Mutex::new(None);
@@ -123,6 +128,11 @@ pub fn start() -> bool {
     started
 }
 
+/// Asks only through UI Automation (self-test).
+pub fn newer_only(on: bool) {
+    NEWER_ONLY.store(on, Ordering::Relaxed);
+}
+
 /// The answer to `gesture`, once.
 pub fn take_answer(gesture: u32) -> Option<Rect> {
     let mut answer = ANSWER.lock().ok()?;
@@ -136,7 +146,7 @@ type AccessibleObjectFromWindow = unsafe extern "system" fn(HWND, u32, *const Gu
 type CoInitializeEx = unsafe extern "system" fn(*const c_void, u32) -> i32;
 
 #[repr(C)]
-struct Guid(u32, u16, u16, [u8; 8]);
+pub struct Guid(pub u32, pub u16, pub u16, pub [u8; 8]);
 
 /// `VARIANT` holding a 32-bit integer, as `accLocation` takes it (24 bytes on 64-bit Windows).
 #[repr(C)]
@@ -160,7 +170,7 @@ struct AccessibleMethods {
 
 const IID_ACCESSIBLE: Guid = Guid(0x6187_36E0, 0x3C3D, 0x11CF, [0x81, 0x0C, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71]);
 const OBJID_CARET: u32 = 0xFFFF_FFF8;
-const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
+pub const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
 const COINIT_MULTITHREADED: u32 = 0;
 const VT_I4: u16 = 3;
 
@@ -184,6 +194,7 @@ fn worker() {
         }
         std::mem::transmute(from_window)
     };
+    let automation = uia::Automation::new();
     loop {
         let request = {
             let Ok(mut pending) = PENDING.lock() else {
@@ -201,8 +212,10 @@ fn worker() {
         };
         let found = [request.focus, request.active]
             .into_iter()
-            .filter(|window| *window != 0)
-            .find_map(|window| accessible_caret(from_window, window));
+            .filter(|window| *window != 0 && !NEWER_ONLY.load(Ordering::Relaxed))
+            .filter_map(|window| accessible_caret(from_window, window))
+            .find(|caret| crate::bar::believable(*caret))
+            .or_else(|| automation.as_ref().and_then(newer_caret));
         let Some(rect) = found else {
             continue;
         };
@@ -212,6 +225,22 @@ fn worker() {
         // SAFETY: a message to the agent's own window.
         unsafe { PostMessageW(request.reply_to, request.message, request.gesture as usize, 0) };
     }
+}
+
+/// The caret through UI Automation. Programs built on a browser (WhatsApp) only start to answer after
+/// they are asked for the first time, so a question without an answer is made again twice.
+fn newer_caret(automation: &uia::Automation) -> Option<Rect> {
+    for wait in [0, 120, 300] {
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        // Nobody waits any more for a question that a newer one replaced.
+        if PENDING.lock().map_or(true, |pending| pending.is_some()) {
+            return None;
+        }
+        if let Some(caret) = automation.caret() {
+            return Some(caret);
+        }
+    }
+    None
 }
 
 fn accessible_caret(from_window: AccessibleObjectFromWindow, window: HWND) -> Option<Rect> {

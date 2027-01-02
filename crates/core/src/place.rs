@@ -29,6 +29,17 @@ pub fn usable(caret: Rect, screen: Rect) -> bool {
     caret.height() > 0 && caret.width() >= 0 && caret.height() < screen.height() && screen.contains(caret.left, caret.top)
 }
 
+/// What stands for the caret in a text field that only says where the field is: its left end, as
+/// tall as the field. A tall one is a page of text, and its corner says nothing about the line.
+pub fn field_as_caret(field: Rect, screen: Rect) -> Option<Rect> {
+    let narrow = field.width() > 0 && field.height() > 0 && field.height() <= screen.height() / 8;
+    let caret = Rect {
+        right: field.left.saturating_add(1),
+        ..field
+    };
+    (narrow && usable(caret, screen)).then_some(caret)
+}
+
 /// Top-left corner of a bar of `size` (width, height) for a caret, inside the work area.
 ///
 /// The bar is centred on the caret and sits right above the line. Without room above it goes
@@ -53,14 +64,36 @@ pub fn at_caret(caret: Rect, size: (i32, i32), work: Rect, gap: i32) -> (i32, i3
 
 /// Top-left corner of a bar that must not sit over `panel`: the Start menu and its search panel
 /// are drawn above every ordinary window, so a bar placed over them is there and cannot be seen.
-/// A bar that does not touch the panel stays where it is. Otherwise it goes right above the
-/// panel, centred on it; without room there, to the top of the work area.
-pub fn clear_of(at: (i32, i32), size: (i32, i32), panel: Rect, work: Rect, gap: i32) -> (i32, i32) {
+/// A bar that does not touch the panel stays where it is. With a known caret it goes to the side
+/// of the panel that is closest to it: left or right at the height of the line, or above. Otherwise
+/// it goes right above the panel, centred on it; without room there, to the top of the work area.
+pub fn clear_of(at: (i32, i32), size: (i32, i32), panel: Rect, caret: Option<Rect>, work: Rect, gap: i32) -> (i32, i32) {
     let (x, y) = at;
     let (width, height) = size;
     let apart = x + width <= panel.left || x >= panel.right || y + height <= panel.top || y >= panel.bottom;
     if apart {
         return at;
+    }
+    if let Some(caret) = caret {
+        let line = (caret.top + caret.height() / 2 - height / 2)
+            .min(work.bottom - gap - height)
+            .max(work.top);
+        let column = (caret.left - width / 2).min(work.right - width).max(work.left);
+        let closest = [
+            (panel.left - gap - width, line),
+            (panel.right + gap, line),
+            (column, panel.top - gap - height),
+        ]
+        .into_iter()
+        .filter(|(x, y)| *x >= work.left && x + width <= work.right && *y >= work.top)
+        .min_by_key(|(x, y)| {
+            let across = (x - caret.left).max(caret.left - (x + width)).max(0);
+            let down = (y - caret.bottom).max(caret.top - (y + height)).max(0);
+            i64::from(across).pow(2) + i64::from(down).pow(2)
+        });
+        if let Some(place) = closest {
+            return place;
+        }
     }
     let centred = (panel.left + (panel.width() - width) / 2).min(work.right - width).max(work.left);
     let above = panel.top - gap - height;
@@ -176,16 +209,63 @@ mod tests {
             bottom: 1040,
         };
         assert_eq!(
-            clear_of((1254, 670), (52, 52), panel, WORK, 8),
+            clear_of((1254, 670), (52, 52), panel, None, WORK, 8),
             (1254, 440),
             "centred on the panel, above it"
         );
-        assert_eq!(clear_of((100, 100), (52, 52), panel, WORK, 8), (100, 100), "a bar elsewhere stays");
+        assert_eq!(
+            clear_of((100, 100), (52, 52), panel, None, WORK, 8),
+            (100, 100),
+            "a bar elsewhere stays"
+        );
         let whole = Rect { top: 0, ..panel };
         assert_eq!(
-            clear_of((1254, 670), (52, 52), whole, WORK, 8),
+            clear_of((1254, 670), (52, 52), whole, None, WORK, 8),
             (1254, 0),
             "no room above: the top of the screen"
         );
+    }
+
+    #[test]
+    fn with_the_caret_known_the_bar_goes_to_the_closest_side_of_the_panel() {
+        // The search of the taskbar: the field is under the panel, at its left end.
+        let panel = Rect {
+            left: 850,
+            top: 300,
+            right: 1710,
+            bottom: 1080,
+        };
+        let size = (200, 52);
+        let place = |caret| clear_of((860, 980), size, panel, Some(caret), WORK, 8);
+        assert_eq!(place(caret(890, 1050)), (642, 980), "left of the panel, above the taskbar");
+        assert_eq!(place(caret(1690, 1050)), (1718, 980), "right of it");
+        assert_eq!(place(caret(1280, 330)), (1180, 240), "a field at the top: above the panel");
+        let wide = Rect {
+            left: 10,
+            right: 1910,
+            ..panel
+        };
+        assert_eq!(
+            clear_of((860, 980), size, wide, Some(caret(890, 1050)), WORK, 8),
+            (790, 240),
+            "no room at the sides"
+        );
+    }
+
+    #[test]
+    fn a_field_stands_for_the_caret_only_when_it_is_about_a_line_tall() {
+        let field = Rect {
+            left: 300,
+            top: 40,
+            right: 900,
+            bottom: 72,
+        };
+        assert_eq!(
+            field_as_caret(field, WORK),
+            Some(Rect { right: 301, ..field }),
+            "its left end, as tall as the field"
+        );
+        assert_eq!(field_as_caret(Rect { bottom: 700, ..field }, WORK), None, "a page of text");
+        assert_eq!(field_as_caret(Rect { right: 300, ..field }, WORK), None, "empty");
     }
 }

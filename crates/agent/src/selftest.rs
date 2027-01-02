@@ -268,6 +268,22 @@ fn caret_cases(t: &mut Test, dir: &std::path::Path, trigger: u32, space: bool) {
     );
     t.clear();
 
+    caret::newer_only(true);
+    let place = bar_place_when(t, trigger, 3000, |bar| caret.is_some_and(|caret| next_to(bar, caret)));
+    let ok = matches!((place, caret), (Some(bar), Some(caret)) if next_to(bar, caret));
+    t.check(
+        "the bar moves next to a caret found by UI Automation",
+        ok,
+        format!("bar {place:?}, caret {caret:?}"),
+    );
+    caret::newer_only(false);
+    t.clear();
+    t.check(
+        "the mouse over the bar is the normal arrow",
+        bar::has_arrow(),
+        "the bar window has another cursor or none".to_string(),
+    );
+
     // A program that does not answer: the question waits on the second thread, the bar opens at
     // its fixed place and no key is held up.
     let fixed = match hung_window(1500) {
