@@ -2,16 +2,18 @@
 
 ## Current state
 
-- SDD status: verifying (task T4 open)
-- Last completed gate: plan
-- Current revision: `main` at `5ef124c`, tagged `v0.1.1`
+- SDD status: closed
+- Last completed gate: memory
+- Current revision: `v0.1.2`, cut from the commit that carries this record
 
 ## What changed
 
 - Public repository with READMEs, security policy and guide in English and Spanish; CI on every change; releases built,
   attested without a private key and published from tags.
 - `v0.1.0` and `v0.1.1` published and verified. The PC runs the published `v0.1.1`; Quick Accent is off.
-- Double review (two judges and a security reviewer) recorded in `review.md`: 28 findings, 27 fixed in `v0.1.1`.
+- Double review (two judges and a security reviewer) recorded in `review.md`: 29 findings, 27 fixed in `v0.1.1`, one
+  in `v0.1.2`, one kept with its reason.
+- The guide is published in the wiki. CI also runs the real programs on both generations of Windows (job `desktop`).
 - Rulesets: `protect-main` (pull request and green checks), `protect-tags` (tags are never moved or deleted),
   `release-tags-by-admins` (only administrators create `v*` tags).
 
@@ -25,9 +27,10 @@
 
 ## Next action
 
-- The owner opens https://github.com/ZahiriNatZuke/enye/wiki and saves a first page. Then: push `docs/wiki/*.md`
-  (without `README.md`) to `https://github.com/ZahiriNatZuke/enye.wiki.git`, clone to confirm, and close this change as
-  the last entry of the log in `brief.md` says.
+- None for this change. To publish a new version: bump the version in `Cargo.toml`, `tauri.conf.json`, `enye.rc`,
+  `enye.manifest` and `Cargo.lock`, add the changelog entry, merge through a pull request, wait for the checks of `main`
+  and push an annotated `vX.Y.Z` tag on that commit. After changing `docs/wiki/`, copy the pages (without `README.md`)
+  to `enye.wiki.git`.
 
 ## Memory
 

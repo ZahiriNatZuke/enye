@@ -78,6 +78,10 @@ try {
   await shot('light-general-hover');
   check('accent button keeps its fill on hover', hover.startsWith('true') && !/rgba\(0, 0, 0, 0\.04\)/.test(hover), hover);
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 400 });
+  const onAccent = async accent => { await ev(`state.accent = '${accent}'; render(); 1`); return ev(`getComputedStyle(document.documentElement).getPropertyValue('--on-accent').trim()`); };
+  const drawn = [await onAccent('#0078d7'), await onAccent('#e81123'), await onAccent('#ffb900')].join();
+  check('text on the accent is white on the Windows blues and reds, black on a bright yellow', drawn === '#fff,#fff,#000', drawn);
+  await ev(`state.accent = '#0067c0'; render(); 1`);
 
   await go('bar');
   await ev(`[...document.querySelectorAll('.switch input')][2].focus(); [...document.querySelectorAll('.switch input')][2].click()`); await saved();

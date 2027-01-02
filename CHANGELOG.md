@@ -5,6 +5,21 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.2] - 2027-01-01
+
+Found while verifying 0.1.1 on the Windows 10 generation.
+
+### Fixed
+
+- With the default accent colour of Windows 10, the text of accent buttons and the knob of the switches were drawn
+  black on blue; they are white again, as Windows draws them.
+
+### Changed
+
+- Every change is now also run for real on both generations of Windows (Server 2022, which is the Windows 10 one, and
+  the latest): the agent's self-test through the keyboard hook and the settings window page by page.
+- `scripts/fullscreen-test.ps1` checks the bar against a program in Direct3D exclusive full screen.
+
 ## [0.1.1] - 2027-01-01
 
 Fixes from a full review of 0.1.0: function, looks, performance and security.

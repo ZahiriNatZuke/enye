@@ -49,6 +49,59 @@ jobs:
       - name: Dependency policy (advisories, licences, sources, bans)
         run: cargo deny check advisories licenses sources bans
 
+  # The real programs on both generations of Windows: Server 2022 is the Windows 10 one (no Mica), the
+  # latest image the Windows 11 one. The agent types into a window of its own through the real keyboard
+  # hook, and the settings window is driven page by page on a throwaway settings folder.
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Which Windows is this
+        shell: pwsh
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          "$($os.Caption), build $($os.BuildNumber)"
+
+      - name: Release build
+        run: cargo build --release --locked
+
+      - name: Agent self-test through the real keyboard hook
+        shell: pwsh
+        run: |
+          $env:ENYE_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'enye-selftest'
+          New-Item -ItemType Directory -Force $env:ENYE_CONFIG_DIR | Out-Null
+          $failed = $false
+          foreach ($mode in 'space', 'arrows') {
+            "== $mode"
+            & target\release\enye.exe --selftest $mode | Out-Host
+            if ($LASTEXITCODE -ne 0) { $failed = $true }
+          }
+          if ($failed) { throw 'The self-test failed.' }
+
+      - name: Settings window, every page
+        shell: pwsh
+        run: |
+          node scripts/ui-check.mjs target\release\enye-settings.exe (Join-Path $env:RUNNER_TEMP 'shots')
+          if ($LASTEXITCODE -ne 0) { throw 'The window checks failed.' }
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: settings-window-${{ matrix.os }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: warn
+          retention-days: 7
+
   # gitleaks-action only installs on Linux.
   secrets:
     runs-on: ubuntu-latest

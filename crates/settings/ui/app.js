@@ -72,9 +72,10 @@ function applyTheme() {
   if (dark) accent = accent.map(v => Math.round(v + (255 - v) * 0.45));
   const light = luminance(accent);
   root.style.setProperty("--accent", `rgb(${accent.join(" ")})`);
-  // White like Windows itself, unless the accent is too bright for white to be read on it.
+  // White, as Windows itself draws on its accent, unless the accent is too bright for white to be read on it.
+  // The line is 4:1 and not 4.5:1 because the default blue of Windows 10 sits at 4.497:1.
   const [onWhite, onBlack] = [1.05 / (light + 0.05), (light + 0.05) / 0.05];
-  root.style.setProperty("--on-accent", onWhite >= 4.5 || onWhite >= onBlack ? "#fff" : "#000");
+  root.style.setProperty("--on-accent", onWhite >= 4 || onWhite >= onBlack ? "#fff" : "#000");
 }
 
 /** Shows a problem at the top of the page, in plain words, with the system's own detail after it. */
