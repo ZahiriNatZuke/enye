@@ -20,17 +20,17 @@
     sent); COM in `COINIT_MULTITHREADED`; `oleacc.dll` and `ole32.dll` are loaded by that thread from System32
     (`LOAD_LIBRARY_SEARCH_SYSTEM32`), so the agent carries neither with the option off; the object is released before
     the thread ends; the agent never joins it at exit; no `unwrap` in it (the release build aborts on panic).
-- **The agent answers a state query and takes three commands** by window message. Every number lives in
-  `enye_core::lib.rs`, starting at `WM_APP + 16` so they cannot meet the private ones. The state always carries a fixed
-  "alive" bit, so an agent of 0.1.x (which answers 0) reads as "running, older version" and a missing window as
-  "stopped"; then: paused, turned off, tray icon shown, and why the program in front is not listened to (excluded,
-  game, exclusive full screen). That last part answers REQ-015. The name of that program is not in the message: the
-  window reads the foreground program itself when the state says so.
+- **The agent publishes its state in the title of its hidden window and takes three commands by window message.**
+  Reading the title of another program's window sends it no message, so the asker can never be held up by the agent
+  nor hold it up; there is no query message at all. The title carries a format number (a 0.1.x agent has the plain
+  title and reads as "running, older version"; no window reads as "stopped"), then: paused, turned on, tray icon
+  shown, listening right now, and the last program in which Enye did not listen with the reason (excluded, game,
+  exclusive full screen) and its file name. That last part answers REQ-015. The commands (pause, resume, open the
+  settings) are posted messages whose numbers live in `enye_core::lib.rs` from `WM_APP + 16`.
 - **Pause stays a state of the running agent**, not a setting: it ends when Enye restarts, as today.
-- **The window asks once a second while it is visible**, with `SendMessageTimeoutW` (`SMTO_ABORTIFHUNG`, 200 ms), in
-  the Rust command and not on the page's thread. Queries do not overlap; an answer older than the last pause or resume
-  the user asked for is dropped; the page is redrawn only when the state changes, because a redraw closes an open
-  drop-down and cuts a slider drag.
+- **The window looks at that title once a second while it is visible.** An answer older than the last pause or
+  resume the user asked for is dropped; the page is redrawn only when the state changes, because a redraw closes an
+  open drop-down and cuts a slider drag.
 - **Second launch.** A second `enye.exe` gives the resident the right to take the foreground
   (`AllowSetForegroundWindow`) and posts "open settings"; it never opens the window itself, because a portable copy
   would then edit another configuration. With the icon hidden the General page says how to open the settings (start
