@@ -15,6 +15,10 @@ const REG_SZ: u32 = 1;
 const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+/// Where the Startup page of the Task Manager and of Settings keeps what the user turned off.
+const STARTUP_APPROVED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+/// Host process of the Store applications that share a frame: the window is its own, the program is not.
+const FRAME_HOST: &str = "applicationframehost.exe";
 const RUN_VALUE: &str = "Enye";
 const GAMES_KEY: &str = r"System\GameConfigStore\Children";
 
@@ -45,6 +49,14 @@ extern "system" {
     fn EnumWindows(callback: unsafe extern "system" fn(Handle, isize) -> i32, lparam: isize) -> i32;
     fn IsWindowVisible(hwnd: Handle) -> i32;
     fn GetWindowTextW(hwnd: Handle, text: *mut u16, max: i32) -> i32;
+    fn FindWindowExW(parent: Handle, after: Handle, class: *const u16, title: *const u16) -> Handle;
+    fn GetKeyboardLayout(thread: u32) -> Handle;
+    fn MapVirtualKeyExW(code: u32, kind: u32, layout: Handle) -> u32;
+}
+
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmGetWindowAttribute(hwnd: Handle, attribute: u32, value: *mut c_void, size: u32) -> i32;
 }
 
 #[link(name = "kernel32")]
@@ -173,15 +185,9 @@ pub fn known_games() -> HashSet<String> {
     games
 }
 
-/// Full path of the executable that owns a window, or an empty string if it cannot be read.
-pub fn window_exe_path(hwnd: isize) -> String {
-    let mut pid = 0u32;
+fn process_path(pid: u32) -> String {
     // SAFETY: the process handle is opened with the minimum right and always closed.
     unsafe {
-        GetWindowThreadProcessId(hwnd, &mut pid);
-        if pid == 0 {
-            return String::new();
-        }
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if process == 0 {
             return String::new();
@@ -197,6 +203,66 @@ pub fn window_exe_path(hwnd: isize) -> String {
     }
 }
 
+/// Full path of the executable that owns a window, or an empty string if it cannot be read
+/// (a window of an elevated or protected process, seen from a normal one).
+///
+/// Many Store applications live inside a frame that belongs to `ApplicationFrameHost.exe`. For
+/// those the program is the owner of the content window inside the frame; without this, all of
+/// them would look like the same program.
+pub fn window_exe_path(hwnd: isize) -> String {
+    let mut pid = 0u32;
+    // SAFETY: plain queries on window handles; the class name is NUL-terminated.
+    unsafe {
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == 0 {
+            return String::new();
+        }
+        let path = process_path(pid);
+        if !path.to_lowercase().ends_with(FRAME_HOST) {
+            return path;
+        }
+        let content = FindWindowExW(hwnd, 0, wide("Windows.UI.Core.CoreWindow").as_ptr(), std::ptr::null());
+        let mut inner = 0u32;
+        if content != 0 {
+            GetWindowThreadProcessId(content, &mut inner);
+        }
+        match inner {
+            0 => path,
+            inner if inner == pid => path,
+            inner => Some(process_path(inner)).filter(|p| !p.is_empty()).unwrap_or(path),
+        }
+    }
+}
+
+/// Windows keeps some windows "visible" while hiding them (other virtual desktops, suspended Store
+/// applications). They are not something the user can see and pick.
+fn cloaked(hwnd: Handle) -> bool {
+    const DWMWA_CLOAKED: u32 = 14;
+    let mut value = 0u32;
+    // SAFETY: a 4-byte out value with its size.
+    unsafe { DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, (&mut value as *mut u32).cast(), 4) == 0 && value != 0 }
+}
+
+/// Full path of the program behind the running agent, or an empty string.
+pub fn agent_exe_path() -> String {
+    // SAFETY: the class name is NUL-terminated.
+    let hwnd = unsafe { FindWindowW(wide(AGENT_WINDOW_CLASS).as_ptr(), std::ptr::null()) };
+    if hwnd == 0 {
+        String::new()
+    } else {
+        window_exe_path(hwnd)
+    }
+}
+
+/// What a gesture key types on the keyboard layout in use, in lower case. The key names of the
+/// configuration follow a US keyboard; on another layout the same key carries another sign.
+pub fn key_label(vk: u32) -> Option<char> {
+    const MAPVK_VK_TO_CHAR: u32 = 2;
+    // SAFETY: plain queries. Bit 31 of the result marks a dead key; the character is in the low bits.
+    let code = unsafe { MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, GetKeyboardLayout(0)) } & 0x7FFF_FFFF;
+    char::from_u32(code).filter(|c| !c.is_control() && *c != ' ').map(|c| c.to_lowercase().next().unwrap_or(c))
+}
+
 pub struct RunningApp {
     pub exe: String,
     pub title: String,
@@ -209,7 +275,7 @@ unsafe extern "system" fn collect_window(hwnd: Handle, lparam: isize) -> i32 {
     let mut pid = 0u32;
     // SAFETY: the buffer length is passed along with it.
     unsafe {
-        if IsWindowVisible(hwnd) == 0 || GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32) == 0 {
+        if IsWindowVisible(hwnd) == 0 || cloaked(hwnd) || GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32) == 0 {
             return 1;
         }
         GetWindowThreadProcessId(hwnd, &mut pid);
@@ -219,7 +285,9 @@ unsafe extern "system" fn collect_window(hwnd: Handle, lparam: isize) -> i32 {
     }
     let path = window_exe_path(hwnd);
     let exe = path.rsplit('\\').next().unwrap_or_default().to_string();
-    if !exe.is_empty() && !apps.iter().any(|a| a.exe.eq_ignore_ascii_case(&exe)) && apps.len() < 200 {
+    // A frame whose content could not be resolved stands for many programs: not something to pick.
+    let pickable = !exe.is_empty() && !exe.eq_ignore_ascii_case(FRAME_HOST);
+    if pickable && !apps.iter().any(|a| a.exe.eq_ignore_ascii_case(&exe)) && apps.len() < 200 {
         apps.push(RunningApp {
             exe,
             title: from_wide(&title),
@@ -293,6 +361,27 @@ pub fn startup_points_to(exe_path: &str) -> bool {
     startup_command().is_some_and(|command| command.trim().trim_matches('"').eq_ignore_ascii_case(exe_path))
 }
 
+/// The user turned Enye off in the Startup page of the Task Manager or of Settings. Windows keeps
+/// the Run entry and records the decision aside: a first byte that is odd means "disabled".
+pub fn startup_disabled_by_windows() -> bool {
+    let mut data = [0u8; 16];
+    let mut len = data.len() as u32;
+    const RRF_RT_REG_BINARY: u32 = 0x8;
+    // SAFETY: the buffer and its size are passed together; the strings are NUL-terminated.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            wide(STARTUP_APPROVED_KEY).as_ptr(),
+            wide(RUN_VALUE).as_ptr(),
+            RRF_RT_REG_BINARY,
+            std::ptr::null_mut(),
+            data.as_mut_ptr().cast(),
+            &mut len,
+        )
+    };
+    status == 0 && len > 0 && data[0] & 1 == 1
+}
+
 /// The path is on a disk that stays in this computer. On a removable or network drive the same
 /// path can later hold somebody else's program, so nothing there is started on its own.
 pub fn on_fixed_drive(path: &str) -> bool {
@@ -317,6 +406,9 @@ pub fn set_startup(exe_path: Option<&str>) -> bool {
             Some(path) => {
                 let data = wide(&format!("\"{path}\""));
                 let bytes = (data.len() * 2) as u32;
+                // Turning it on here also undoes a "disabled" left in the Task Manager: otherwise the
+                // switch would say on and Windows would still not start it.
+                RegDeleteKeyValueW(HKEY_CURRENT_USER, wide(STARTUP_APPROVED_KEY).as_ptr(), value.as_ptr());
                 RegSetKeyValueW(HKEY_CURRENT_USER, sub.as_ptr(), value.as_ptr(), REG_SZ, data.as_ptr().cast(), bytes) == 0
             }
             None => {
