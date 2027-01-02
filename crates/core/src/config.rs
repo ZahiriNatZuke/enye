@@ -83,6 +83,8 @@ pub struct Config {
     pub detect_fullscreen: bool,
     pub game_folders: Vec<String>,
     pub excluded_apps: Vec<String>,
+    /// Programs that are never treated as games, whatever Windows or their folder says.
+    pub allowed_apps: Vec<String>,
     pub language: Language,
     pub theme: Theme,
     /// Show the icon in the notification area. Without it Enye keeps working.
@@ -110,6 +112,7 @@ impl Default for Config {
             detect_fullscreen: true,
             game_folders: Vec::new(),
             excluded_apps: Vec::new(),
+            allowed_apps: Vec::new(),
             language: Language::Auto,
             theme: Theme::Auto,
             tray_icon: true,
@@ -121,6 +124,17 @@ impl Default for Config {
 /// Properties dialog, and they can make a file name read as a different one on screen.
 fn is_direction_control(c: char) -> bool {
     matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// A folder of games must be a full path below a drive or a share: a relative one would never
+/// match, and a whole drive would turn Enye off in every program on it.
+pub fn is_folder_path(text: &str) -> bool {
+    let path = text.replace('/', "\\");
+    let mut chars = path.chars();
+    let drive = matches!((chars.next(), chars.next(), chars.next()), (Some(letter), Some(':'), Some('\\')) if letter.is_ascii_alphabetic());
+    let below_drive = drive && path.trim_end_matches('\\').chars().count() > 2;
+    let share = path.starts_with("\\\\") && path.trim_start_matches('\\').split('\\').filter(|part| !part.is_empty()).count() >= 2;
+    below_drive || share
 }
 
 fn clean_list(list: &mut Vec<String>) {
@@ -141,8 +155,9 @@ impl Config {
     /// Brings every field into its valid range. Applied to anything read from disk or from the UI.
     pub fn sanitize(mut self) -> Self {
         self.version = 1;
-        self.input_delay_ms = self.input_delay_ms.clamp(100, 1000);
-        self.hold_delay_ms = self.hold_delay_ms.clamp(200, 2000);
+        // In steps of 10 ms, as the sliders of the window show them.
+        self.input_delay_ms = self.input_delay_ms.clamp(100, 1000) / 10 * 10;
+        self.hold_delay_ms = self.hold_delay_ms.clamp(200, 2000) / 10 * 10;
 
         let mut sets: Vec<String> = Vec::new();
         for id in self.sets.drain(..) {
@@ -173,14 +188,31 @@ impl Config {
         self.custom = custom;
 
         clean_list(&mut self.excluded_apps);
+        clean_list(&mut self.allowed_apps);
         clean_list(&mut self.game_folders);
+        self.game_folders.retain(|folder| is_folder_path(folder));
         self
     }
 
+    /// Reads a configuration field by field: a value this version does not understand (one
+    /// written by a newer version, or by hand) takes its default and everything else is kept.
+    /// Only text that is not a JSON object at all is an error.
     pub fn from_json(text: &str) -> Result<Self, String> {
-        serde_json::from_str::<Config>(text)
-            .map(Config::sanitize)
-            .map_err(|e| e.to_string())
+        let value: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let serde_json::Value::Object(fields) = value else {
+            return Err("the configuration is not a JSON object".to_string());
+        };
+        let mut merged = serde_json::to_value(Config::default()).map_err(|e| e.to_string())?;
+        for (name, value) in fields {
+            let Some(slot) = merged.get_mut(&name) else {
+                continue;
+            };
+            let default = std::mem::replace(slot, value);
+            if serde_json::from_value::<Config>(merged.clone()).is_err() {
+                merged[&name] = default;
+            }
+        }
+        serde_json::from_value::<Config>(merged).map(Config::sanitize).map_err(|e| e.to_string())
     }
 
     pub fn to_json(&self) -> String {
@@ -192,8 +224,11 @@ impl Config {
 pub enum LoadStatus {
     Loaded,
     Missing,
-    /// The file could not be used; it was kept aside as `config.json.bad`.
+    /// The file is not a configuration; it was kept aside as `config.json.bad`.
     Invalid,
+    /// The file is there but could not be read right now (another program holds it, the disk
+    /// failed). It was left alone: it may be perfectly good.
+    Unreadable,
 }
 
 /// An empty file with this name next to the executables turns on portable mode.
@@ -232,15 +267,46 @@ pub fn is_portable() -> bool {
     std::env::var_os("ENYE_CONFIG_DIR").is_none_or(|d| d.is_empty()) && exe_dir().is_some_and(|d| d.join(PORTABLE_MARKER).is_file())
 }
 
+/// Reads a small text file, giving another program a moment to let go of it. Files saved by the
+/// old Notepad as "Unicode" (UTF-16 with a mark) are understood too.
+pub(crate) fn read_text(path: &Path, max_bytes: u64) -> io::Result<String> {
+    let mut last = None;
+    for attempt in 0..4 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        }
+        match fs::read(path) {
+            Ok(bytes) if bytes.len() as u64 > max_bytes => return Err(io::Error::new(io::ErrorKind::InvalidData, "file too big")),
+            Ok(bytes) => return Ok(decode(&bytes)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(e),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| io::Error::other("could not read")))
+}
+
+fn decode(bytes: &[u8]) -> String {
+    match bytes {
+        [0xFF, 0xFE, rest @ ..] => {
+            let units: Vec<u16> = rest.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+            String::from_utf16_lossy(&units)
+        }
+        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
+    }
+}
+
+/// Reads the configuration. Only a file that was read and is not a configuration is set aside;
+/// one that could not be read is left where it is, and the caller keeps what it had.
 pub fn load(dir: &Path) -> (Config, LoadStatus) {
     let path = dir.join(CONFIG_FILE);
-    let too_big = fs::metadata(&path).map(|m| m.len() > MAX_FILE_BYTES).unwrap_or(false);
-    let text = match fs::read_to_string(&path) {
+    let text = match read_text(&path, MAX_FILE_BYTES) {
+        Ok(text) => text,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return (Config::default(), LoadStatus::Missing),
-        Ok(text) if !too_big => text,
-        _ => String::new(),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => String::new(),
+        Err(_) => return (Config::default(), LoadStatus::Unreadable),
     };
-    match Config::from_json(text.trim_start_matches('\u{feff}')) {
+    match Config::from_json(&text) {
         Ok(cfg) => (cfg, LoadStatus::Loaded),
         Err(_) => {
             let _ = fs::rename(&path, dir.join("config.json.bad"));
@@ -266,7 +332,13 @@ pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
         fs::create_dir_all(parent)?;
     }
     let tmp = path.with_extension("tmp");
-    fs::write(&tmp, text)?;
+    {
+        use std::io::Write;
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(text.as_bytes())?;
+        // On disk before it takes the place of the good file: a power cut must not leave an empty one.
+        file.sync_all()?;
+    }
     fs::rename(&tmp, path)
 }
 
@@ -328,6 +400,59 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Another program holding the file for a moment (an antivirus, a backup) is not a damaged file.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_cannot_be_read_right_now_is_left_alone() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = temp_dir("locked");
+        let good = Config {
+            trigger: Trigger::Arrows,
+            ..Config::default()
+        };
+        save(&dir, &good).unwrap();
+        let lock = fs::OpenOptions::new().read(true).share_mode(0).open(dir.join(CONFIG_FILE)).unwrap();
+        assert_eq!(load(&dir).1, LoadStatus::Unreadable);
+        assert!(!dir.join("config.json.bad").exists(), "never set aside");
+        drop(lock);
+        assert_eq!(load(&dir), (good, LoadStatus::Loaded));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn one_value_this_version_does_not_know_does_not_reset_the_rest() {
+        let text = r#"{"trigger":"double-tap","position":"bottom-left","enabled":"yes","excludedApps":["game.exe"],"inputDelayMs":457}"#;
+        let cfg = Config::from_json(text).unwrap();
+        assert_eq!(cfg.trigger, Trigger::Space, "unknown value: the default");
+        assert!(cfg.enabled, "wrong type: the default");
+        assert_eq!(cfg.position, Position::BottomLeft);
+        assert_eq!(cfg.excluded_apps, ["game.exe"]);
+        assert_eq!(cfg.input_delay_ms, 450, "in steps of ten, as the slider shows it");
+        assert!(Config::from_json("[1, 2]").is_err() && Config::from_json("nonsense").is_err());
+    }
+
+    #[test]
+    fn a_file_saved_as_utf_16_is_read() {
+        let dir = temp_dir("utf16");
+        let mut bytes = vec![0xFF, 0xFE];
+        bytes.extend(r#"{"trigger":"both"}"#.encode_utf16().flat_map(u16::to_le_bytes));
+        fs::write(dir.join(CONFIG_FILE), bytes).unwrap();
+        assert_eq!(load(&dir).0.trigger, Trigger::Both);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn game_folders_must_be_full_paths_below_a_drive() {
+        for good in ["D:\\Games", "d:/games/", "\\\\nas\\games", "C:\\a"] {
+            assert!(is_folder_path(good), "{good}");
+        }
+        for bad in ["C:\\", "C:", "Games", "\\Games", "\\\\nas", "..\\x", ""] {
+            assert!(!is_folder_path(bad), "{bad}");
+        }
+        let cfg = Config::from_json(r#"{"gameFolders":["C:\\","D:\\Games","juegos"]}"#).unwrap();
+        assert_eq!(cfg.game_folders, ["D:\\Games"]);
+    }
+
     #[test]
     fn broken_file_is_kept_aside() {
         let dir = temp_dir("broken");
@@ -384,8 +509,10 @@ mod tests {
     }
 
     #[test]
-    fn wrong_types_are_rejected() {
-        assert!(Config::from_json(r#"{"trigger":"jump"}"#).is_err());
-        assert!(Config::from_json(r#"{"inputDelayMs":"fast"}"#).is_err());
+    fn wrong_types_take_the_default_of_that_field_only() {
+        assert_eq!(Config::from_json(r#"{"trigger":"jump"}"#).unwrap(), Config::default());
+        let cfg = Config::from_json(r#"{"inputDelayMs":"fast","showDescription":true}"#).unwrap();
+        assert_eq!(cfg.input_delay_ms, 300);
+        assert!(cfg.show_description);
     }
 }
