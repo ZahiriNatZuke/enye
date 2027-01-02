@@ -4,9 +4,9 @@
   "title": "First user feedback: bar at the text cursor, own drop-down, tray options, pause state",
   "mode": "standard",
   "traceability": "strict",
-  "status": "planning",
+  "status": "implementing",
   "createdAt": "2027-01-02T03:16:07.189Z",
-  "updatedAt": "2027-01-02T03:21:05.462Z",
+  "updatedAt": "2027-01-02T03:53:08.295Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -15,10 +15,10 @@
       "actor": "user"
     },
     "plan": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2027-01-02T03:53:08.049Z",
+      "evidence": "Adversarial plan review by a clean-context reviewer (plan-review-1.md): 1 blocking, 8 major and 6 minor findings, all answered in the revised plan; no blocking finding left",
+      "actor": "user"
     },
     "quality": {
       "status": "pending",
@@ -75,6 +75,28 @@
       "to": "planning",
       "at": "2027-01-02T03:21:05.462Z",
       "reason": "Specification approved"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "plan-review",
+      "at": "2027-01-02T03:53:03.173Z",
+      "reason": "Plan written"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2027-01-02T03:53:08.049Z",
+      "evidence": "Adversarial plan review by a clean-context reviewer (plan-review-1.md): 1 blocking, 8 major and 6 minor findings, all answered in the revised plan; no blocking finding left",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "plan-review",
+      "to": "implementing",
+      "at": "2027-01-02T03:53:08.295Z",
+      "reason": "Specification and plan gates approved"
     }
   ]
 }
