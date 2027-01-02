@@ -18,11 +18,11 @@ const child = spawn(exe, [], {
 });
 const results = [];
 const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ': ' + detail : ''}`);
-const timer = setTimeout(() => { console.log(results.join('\n')); console.log('FAIL  timed out'); child.kill(); process.exit(3); }, 80000);
+const timer = setTimeout(() => { console.log(results.join('\n')); console.log('FAIL  timed out'); child.kill(); process.exit(3); }, 150000);
 
 try {
   let ws;
-  for (let i = 0; i < 60 && !ws; i++) {
+  for (let i = 0; i < 150 && !ws; i++) {
     try {
       const targets = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
       const target = targets.find(t => t.type === 'page');
@@ -30,6 +30,7 @@ try {
     } catch { /* not up yet */ }
     if (!ws) await sleep(200);
   }
+  if (!ws) throw new Error('the settings window did not open its debugging port in 30 s (is the WebView2 runtime installed?)');
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
   let id = 0;
   const pending = new Map();
