@@ -277,6 +277,8 @@ try {
   const taken = await ev(`state.config.inputDelayMs + ' ' + (document.querySelector('.banner.error .banner-text')?.textContent || '')`);
   check('a change made outside the window is read, not overwritten', config().inputDelayMs === 610 && taken.startsWith('610 La configuración cambió desde fuera'), taken);
   await click('close-error');
+  // Reading again brought back what this computer has; the screenshots go on with the page's own background.
+  await ev(`state.mica = false; render(); 1`);
 
   await go('about');
   const canImport = await ev(`!!document.querySelector('[data-fid="import"]')`);

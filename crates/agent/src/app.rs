@@ -1065,7 +1065,9 @@ pub fn quit() {
     unsafe { DestroyWindow(MAIN_HWND.load(Ordering::Relaxed)) };
 }
 
-pub fn run() -> i32 {
+/// Runs the resident copy. `open` also shows the settings window: it is how the shortcut in the
+/// Start menu starts Enye, so that the user sees something happen.
+pub fn run(open: bool) -> i32 {
     if init(true).is_err() {
         // Enye is already running: starting it again is how the settings are opened, above all
         // when the icon is hidden. The copy that runs opens them, so a second copy from another
@@ -1074,6 +1076,9 @@ pub fn run() -> i32 {
         unsafe { AllowSetForegroundWindow(ASFW_ANY) };
         sys::agent_command(CMD_OPEN_SETTINGS);
         return 0;
+    }
+    if open {
+        open_settings();
     }
     // SAFETY: the classic message loop; `message` is written by GetMessageW before use.
     unsafe {

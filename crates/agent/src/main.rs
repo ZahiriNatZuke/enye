@@ -13,7 +13,9 @@ fn main() {
         win::attach_parent_console();
     }
     let code = match args.first().map(String::as_str) {
-        None => app::run(),
+        None => app::run(false),
+        // What the shortcut in the Start menu runs: start Enye if it is not running, and show the settings.
+        Some("--open") => app::run(true),
         Some("--version") => {
             println!("enye {}", env!("CARGO_PKG_VERSION"));
             0
@@ -28,7 +30,7 @@ fn main() {
         Some("--resume") => i32::from(!enye_core::sys::agent_command(enye_core::CMD_RESUME)),
         Some("--state") => app::print_state(),
         Some(other) => {
-            eprintln!("unknown option {other}; use --version, --state, --pause, --resume, --reload, --quit, --check-game <exe path>, --selftest [space|arrows] or --probe [space|arrows] [letter] [hold ms]");
+            eprintln!("unknown option {other}; use --version, --open, --state, --pause, --resume, --reload, --quit, --check-game <exe path>, --selftest [space|arrows] or --probe [space|arrows] [letter] [hold ms]");
             64
         }
     };
