@@ -26,7 +26,7 @@ it checks when it starts.
 
 - `enye.exe` has **no network code**: it cannot connect anywhere.
 - It never asks for administrator rights. Because of that, it does not work inside windows that run as administrator.
-  From the version after 0.2.0, opened with "Run as administrator" it says so and ends: its programs and its settings
+  From 0.2.1, opened with "Run as administrator" it says so and ends: its programs and its settings
   live in folders any program of yours can write to, and an Enye with those rights would lend them.
 - It opens other processes only with the right to read their executable path, never their memory.
 - It has no telemetry, no crash reports and no automatic update.

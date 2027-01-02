@@ -26,7 +26,7 @@ Un programa que escucha el teclado merece una explicación clara de lo que hace.
 
 - `enye.exe` **no tiene código de red**: no puede conectarse a ningún sitio.
 - Nunca pide permisos de administrador. Por eso no funciona dentro de ventanas que corren como administrador.
-  Desde la versión siguiente a la 0.2.0, si lo abres con «Ejecutar como administrador» lo dice y se cierra: sus
+  Desde la 0.2.1, si lo abres con «Ejecutar como administrador» lo dice y se cierra: sus
   programas y su configuración están en carpetas donde cualquier programa tuyo puede escribir, y un Enye con esos
   permisos se los prestaría.
 - Solo abre otros procesos con el permiso de leer la ruta de su ejecutable, nunca su memoria.

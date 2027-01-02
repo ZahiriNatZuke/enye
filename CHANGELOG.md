@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2027-01-02
+
 What two more reviews found once 0.2.0 was out: one of the result against what was asked for, one of security.
 
 ### Security
