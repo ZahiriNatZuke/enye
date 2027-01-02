@@ -41,6 +41,27 @@ pub enum Position {
     BottomRight,
 }
 
+/// How large the bar is drawn. `Medium` is the size Enye always had.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum BarSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+impl BarSize {
+    /// What every measure of the bar is multiplied by, on top of the scale of the monitor.
+    pub fn factor(self) -> f32 {
+        match self {
+            BarSize::Small => 0.8,
+            BarSize::Medium => 1.0,
+            BarSize::Large => 1.3,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum Language {
@@ -70,6 +91,7 @@ pub struct Config {
     /// Hold time of the letter alone, used by the `hold` trigger.
     pub hold_delay_ms: u32,
     pub position: Position,
+    pub bar_size: BarSize,
     /// Show the bar next to the text caret when the program in front reports one; `position` is the fallback.
     pub at_caret: bool,
     pub sets: Vec<String>,
@@ -100,6 +122,7 @@ impl Default for Config {
             input_delay_ms: 300,
             hold_delay_ms: 500,
             position: Position::TopCenter,
+            bar_size: BarSize::Medium,
             at_caret: false,
             sets: vec!["es".to_string()],
             custom: BTreeMap::new(),
@@ -647,6 +670,22 @@ mod tests {
         assert!(write_as(&dir.join("other.json"), "{}", true).is_err());
         assert!(!dir.join("other.json").exists() && !dir.join("other.tmp").exists());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_bar_has_three_sizes_and_the_one_it_always_had_is_the_default() {
+        assert_eq!(Config::default().bar_size, BarSize::Medium);
+        assert_eq!(Config::from_json(r#"{"position":"center"}"#).unwrap().bar_size, BarSize::Medium);
+        assert_eq!(Config::from_json(r#"{"barSize":"small"}"#).unwrap().bar_size, BarSize::Small);
+        assert_eq!(Config::from_json(r#"{"barSize":"large"}"#).unwrap().bar_size, BarSize::Large);
+        assert_eq!(
+            Config::from_json(r#"{"barSize":"huge"}"#).unwrap().bar_size,
+            BarSize::Medium,
+            "unknown: the default"
+        );
+        assert!(BarSize::Small.factor() < BarSize::Medium.factor() && BarSize::Medium.factor() < BarSize::Large.factor());
+        assert_eq!(BarSize::Medium.factor(), 1.0);
+        assert!(Config::default().to_json().contains(r#""barSize": "medium""#));
     }
 
     #[test]

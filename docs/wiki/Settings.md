@@ -52,6 +52,7 @@ on a US keyboard (`comma`, `period`, `semicolon`…).
 | --- | --- |
 | Bar next to the text cursor | The bar shows right above the line you are typing, or below when there is no room above. Off by default. In programs that do not say where the cursor is (the Start menu search, for one) it shows at the fixed position |
 | Bar position | One of nine places on the monitor of the window you are typing in. With the option above on, it is the fallback position |
+| Bar size | Small, medium or large. Medium is the size it always had; small gets less in the way and large is easier to read |
 | Sort by usage | Offers first the characters you pick most. Turning it off erases what was learned |
 | Start from the left | When the bar is opened with an arrow, the selection starts at the first character instead of the middle. It only counts when the activation key includes the arrows |
 | Show the Unicode code | Shows the code of the selected character below the bar |

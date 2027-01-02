@@ -52,6 +52,7 @@ posición en un teclado de EE. UU. (`comma`, `period`, `semicolon`…).
 | --- | --- |
 | Barra junto al cursor de texto | La barra sale justo encima de la línea en la que escribes, o debajo si arriba no cabe. Apagada por defecto. En los programas que no dicen dónde está el cursor (la búsqueda del menú Inicio, por ejemplo) sale en la posición fija |
 | Posición de la barra | Uno de nueve sitios en el monitor de la ventana en la que escribes. Con la opción anterior encendida es la posición de reserva |
+| Tamaño de la barra | Pequeña, mediana o grande. La mediana es la de siempre; la pequeña estorba menos y la grande se lee mejor |
 | Ordenar por uso | Ofrece primero los caracteres que más eliges. Al desactivarlo se borra lo aprendido |
 | Empezar por la izquierda | Al abrir la barra con una flecha, la selección empieza en el primer carácter en vez de en el centro. Solo cuenta cuando la tecla de activación incluye las flechas |
 | Mostrar el código Unicode | Muestra el código del carácter seleccionado debajo de la barra |

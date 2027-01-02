@@ -10,7 +10,7 @@ for example "Judges: result-reviewer-1, result-reviewer-2". -->
 - Level: deep
 - Judges: adversarial-security-reviewer (clean context, finished code, commit 0ac3557 re-checked against faea6da), main-session
 - Security reviewer: personal-security-reviewer (the same adversarial pass: the change is a security mode)
-- Verdict: TBD
+- Verdict: approved
 
 ## Specification comparison
 
@@ -60,12 +60,22 @@ decides and the decision goes in Resolution). -->
 | H9 | Hardening: the per-user Start menu entry has the same name | found | agrees | confirmed | Guide: remove the per-user installation |
 | N1 | REQ-018: `folder_exists` missed mixed separators and network drives | found | agrees | confirmed | Fixed |
 
+Second pass, on the fixes (commit `c78fa1b`): findings 1, 2, 3, 5 and 6 closed; 4 closed in its direct form.
+
+| ID | Finding | Judge A | Judge B | Status | Resolution |
+| --- | --- | --- | --- | --- | --- |
+| A | High, unvalidated. The elevated interactive PowerShell the guide told to open loads `PSReadLine` from the user's Documents before the first pasted line; user environment variables and `App Paths` are two more doors | found | agrees | confirmed | Fixed: the guide opens `C:\Windows\System32\cmd.exe /d` by its full path, clears the variables that make PowerShell load code, runs PowerShell non-interactive by its full path, and says plainly what no recipe can protect against |
+| B | Low, unvalidated. A race in an elevated `enye --state` between two looks for the window could still reach a UNC path | found | agrees | confirmed | Fixed: one look gives the window and its process; `token::protected` refuses from the text anything not on a fixed disk before opening it. Unit test |
+| C | Medium, unvalidated. The download could be replaced through the user's proxy settings and a certificate authority of the user; the installer script was compared with nothing | found | agrees | confirmed | Fixed: `install.ps1` is published with the release, compared byte for byte with the repository at the tag and attested like the zip; checking both signatures is a normal step of the guide |
+| H10 to H18 | Hardening: the task block of the guide, the uninstall, the order of the folder check, a new copy that cannot be removed, the factory-settings mark, the unresolved start path in the portable lookup, a missing self-test case, a false sentence in the guide | found | agrees | confirmed | Fixed: `-LogonTask` in the installer replaces the pasted task; the uninstall refuses a folder others can change; folders are checked from Program Files down; warning; the mark follows what is in memory; the real path is used; new case; sentence removed |
+
 Areas where the reviewer found no attack path, with its reasoning: typing chosen text into an elevated window, the
 token functions, library loading and accessibility, file and registry access, the messages that pass UIPI, the command
 line, the settings window, the other steps of the all-users installer.
 
 ## Required follow-up
 
-- The manual check with elevation prompts (`scripts/elevated-check.ps1`) after these fixes, as REQ-016 asks.
+- Done: the manual check with elevation prompts after these fixes (see `verification.md`).
+- The release workflow now publishes and attests `install.ps1`: that part runs for the first time with the tag.
 - Not validated by execution, only by reading: F1's link trick, F3's module precedence and F6's persistence of an
   injected Ctrl across a change of window. The fixes do not depend on whether they hold.
