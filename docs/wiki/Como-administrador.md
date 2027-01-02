@@ -58,26 +58,30 @@ cierra. `enye.exe --check-folder` te dice si una copia cumple.
 
 ## Instalarlo en Archivos de programa
 
-Abre **Windows PowerShell como administrador** (clic derecho sobre el botón de Inicio → Terminal (Administrador)) y
-pega esto. Baja el zip y el instalador directamente a una carpeta protegida, donde ningún otro programa puede
-cambiarlos, y solo entonces comprueba el zip e instala:
+Pulsa **Win+R**, escribe `powershell -NoProfile` y pulsa **Ctrl+Mayús+Intro** para abrirlo como administrador. Con
+`-NoProfile` ese PowerShell no carga tu perfil, que es un fichero que cualquier programa tuyo puede cambiar. Pega
+esto. Baja el zip y el instalador directamente a una carpeta protegida, donde ningún otro programa puede cambiarlos
+ni leerlos antes que tú, y solo entonces comprueba el zip e instala:
 
 ```powershell
 $ErrorActionPreference = 'Stop'
+$env:PSModulePath = $PSHOME + '\Modules'
 $version = '0.3.0'
-$stage = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Enye-download'
+$stage = [Environment]::GetFolderPath('ProgramFiles') + '\Enye-download'
 New-Item -ItemType Directory -Path $stage | Out-Null
 $release = "https://github.com/ZahiriNatZuke/enye/releases/download/v$version"
 Invoke-WebRequest "$release/Enye-$version-portable-x64.zip" -OutFile "$stage\Enye.zip"
 Invoke-WebRequest "$release/SHA256SUMS" -OutFile "$stage\SHA256SUMS"
 Invoke-WebRequest "https://raw.githubusercontent.com/ZahiriNatZuke/enye/v$version/scripts/install.ps1" -OutFile "$stage\install.ps1"
+icacls $stage /setowner '*S-1-5-32-544' /T /Q | Out-Null
 $sum = (Get-Content "$stage\SHA256SUMS" | Select-Object -First 1).Split(' ')[0]
 powershell -NoProfile -ExecutionPolicy Bypass -File "$stage\install.ps1" -AllUsers -Zip "$stage\Enye.zip" -Sha256 $sum
 Remove-Item $stage -Recurse
 ```
 
-Qué hace el instalador: copia el zip a Archivos de programa, comprueba ahí su SHA-256 contra el valor que le das,
-lo descomprime ahí y deja los dos programas en `C:\Program Files\Enye`, con una entrada en el menú Inicio para
+Qué hace el instalador: solo acepta un zip que ya esté en una carpeta de Archivos de programa que nadie más que un
+administrador pueda cambiar. Lo lee una vez, comprueba en memoria su SHA-256 contra el valor que le das, y solo
+entonces lo descomprime y deja los dos programas en `C:\Program Files\Enye`, con una entrada en el menú Inicio para
 todos los usuarios. No ejecuta nada de la descarga, no toca ningún perfil de usuario, no guarda la versión anterior y
 no arranca Enye. Si algo falla a medias, lo que había se queda como estaba.
 
@@ -86,6 +90,10 @@ Si quieres la comprobación fuerte, antes de la línea que instala verifica la f
 ejecutarlo con `notepad "$stage\install.ps1"`.
 
 Para actualizar, repite los mismos pasos con la versión nueva.
+
+Si ya tenías Enye instalado solo para ti (en tu carpeta de usuario), quítalo: su entrada del menú Inicio se llama
+igual y apunta a una copia que cualquier programa puede cambiar. Sal de Enye, apaga **Iniciar con Windows** y borra
+su carpeta, como explica [Instalación](Instalación).
 
 ## Abrirlo
 
@@ -111,11 +119,12 @@ cierra para ocupar su lugar. Nunca se cierra en silencio dejándote creer que el
 
 ## Quitarlo
 
-En PowerShell como administrador:
+En un PowerShell de administrador abierto igual que antes:
 
 ```powershell
+$env:PSModulePath = $PSHOME + '\Modules'
 Unregister-ScheduledTask -TaskName 'Enye (administrator)' -Confirm:$false
-$stage = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Enye-download'
+$stage = [Environment]::GetFolderPath('ProgramFiles') + '\Enye-download'
 New-Item -ItemType Directory -Path $stage | Out-Null
 Invoke-WebRequest 'https://raw.githubusercontent.com/ZahiriNatZuke/enye/v0.3.0/scripts/install.ps1' -OutFile "$stage\install.ps1"
 powershell -NoProfile -ExecutionPolicy Bypass -File "$stage\install.ps1" -AllUsers -Uninstall

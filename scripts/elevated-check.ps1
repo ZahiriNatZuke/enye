@@ -130,7 +130,22 @@ try {
     $zip = Join-Path $work 'Enye-check-portable-x64.zip'
     Compress-Archive -Path $packed -DestinationPath $zip
     $sum = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
-    $process = Elevated $shell @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$installer`"", '-AllUsers', '-Zip', "`"$zip`"", '-Sha256', $sum) 'the installer, which copies Enye to Program Files' -Wait
+    # As the guide says: the zip and the installer go first to a folder inside Program Files, from the elevated
+    # PowerShell, and are used from there.
+    $steps = @"
+`$ErrorActionPreference = 'Stop'
+`$stage = [Environment]::GetFolderPath('ProgramFiles') + '\Enye-download'
+New-Item -ItemType Directory -Path `$stage | Out-Null
+try {
+    Copy-Item -LiteralPath '$zip' -Destination (`$stage + '\Enye.zip')
+    Copy-Item -LiteralPath '$installer' -Destination (`$stage + '\install.ps1')
+    & icacls.exe `$stage /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
+    & (`$stage + '\install.ps1') -AllUsers -Zip (`$stage + '\Enye.zip') -Sha256 $sum
+}
+finally { Remove-Item -LiteralPath `$stage -Recurse -Force }
+"@
+    $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($steps))
+    $process = Elevated $shell @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded) 'the installer, which copies Enye to Program Files' -Wait
     Check 'the installer ends well and the two programs are there' ($process -and $process.ExitCode -eq 0 -and (Test-Path -LiteralPath $installed) -and (Test-Path -LiteralPath $installedSettings)) "exit code $(if ($process) { $process.ExitCode })"
     if (-not (Test-Path -LiteralPath $installed)) { throw 'Enye was not installed in Program Files: the rest of the check cannot run.' }
     & $installed --check-folder | Out-Null

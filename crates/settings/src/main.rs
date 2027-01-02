@@ -86,6 +86,7 @@ struct AgentInfo {
     fullscreen: u32,
     /// The copy that runs does so as administrator.
     elevated: bool,
+    factory: bool,
     /// Path of the copy that runs, when it is not the one next to this window: it reads other settings.
     other_copy: Option<String>,
 }
@@ -191,7 +192,9 @@ fn agent_info() -> AgentInfo {
         picks: status.counts.picks,
         focus_lost: status.counts.focus_lost,
         fullscreen: status.counts.fullscreen,
-        elevated: status.elevated,
+        // What the window says is checked with Windows: a title is text any program can write.
+        elevated: status.elevated && enye_core::token::agent_elevated() == Some(true),
+        factory: status.factory,
         other_copy,
     }
 }
@@ -320,7 +323,12 @@ fn entry_matches(entry: String) -> Vec<String> {
 /// never starts a connection. It is taken as being there.
 #[tauri::command(async)]
 fn folder_exists(path: String) -> bool {
-    if path.starts_with("\\\\") || path.starts_with("//") {
+    let mut first = path.chars();
+    let (one, two) = (first.next(), first.next());
+    let separator = |c: Option<char>| matches!(c, Some('\\' | '/'));
+    // Another computer, however the two separators are written, or a drive letter that stands for
+    // a folder of another computer.
+    if (separator(one) && separator(two)) || sys::on_network_drive(&path) {
         return true;
     }
     path.chars().count() <= 260 && std::path::Path::new(&path).is_dir()

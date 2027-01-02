@@ -178,7 +178,9 @@ impl Config {
     pub fn for_restricted(mut self) -> Self {
         let one_letter = |text: &str| {
             let mut chars = text.chars();
-            matches!((chars.next(), chars.next()), (Some(c), None) if c.is_alphabetic() && !c.is_ascii())
+            // Not the full-width and half-width forms either: an old program can turn them into
+            // the plain letters they look like.
+            matches!((chars.next(), chars.next()), (Some(c), None) if c.is_alphabetic() && !c.is_ascii() && !('\u{FF00}'..='\u{FFEF}').contains(&c))
         };
         for entries in self.custom.values_mut() {
             entries.retain(|entry| one_letter(entry) && one_letter(&crate::tables::upper(entry)) && one_letter(&entry.to_lowercase()));
@@ -636,6 +638,15 @@ mod tests {
         assert!(write_as(&dir.join("other.json"), "{}", true).is_err());
         assert!(!dir.join("other.json").exists() && !dir.join("other.tmp").exists());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn restricted_drops_letters_that_an_old_program_would_turn_into_plain_ones() {
+        let cfg = Config::from_json(r#"{"custom":{"a":["ａ","ā"],"c":["ｃ"]}}"#)
+            .unwrap()
+            .for_restricted();
+        assert_eq!(cfg.custom.get("a").map(Vec::as_slice), Some(&["ā".to_string()][..]));
+        assert!(!cfg.custom.contains_key("c"));
     }
 
     #[test]

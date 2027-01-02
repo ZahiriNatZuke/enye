@@ -426,6 +426,18 @@ pub fn process_elevated(pid: u32) -> Option<bool> {
     Token::of_process(pid)?.elevated()
 }
 
+/// Whether the agent that is running really has administrator rights, whatever its window says
+/// about itself; `None` when no agent runs. A title is text any program can write, so this asks
+/// Windows: the token of that process when it can be read, and otherwise whether its window
+/// refuses a message from here, which only a program with more rights than this one does.
+pub fn agent_elevated() -> Option<bool> {
+    let pid = crate::sys::agent_pid();
+    if pid == 0 {
+        return None;
+    }
+    Some(process_elevated(pid).unwrap_or_else(crate::sys::agent_refuses_messages))
+}
+
 /// The Program Files folders, as the computer records them where only an administrator can write,
 /// never as an environment variable says. With links resolved.
 pub fn protected_roots() -> Vec<String> {

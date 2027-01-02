@@ -719,7 +719,7 @@ const pages = {
       el("div", { class: "card block" },
         el("div", { class: "card-desc" }, t("diagLead")),
         el("dl", { class: "facts" },
-          el("dt", null, t("diagState")), el("dd", null, statusText() + (agent.state === "older" ? ` · ${t("diagOlder")}` : "") + (agent.elevated ? ` · ${t("diagElevated")}` : "")),
+          el("dt", null, t("diagState")), el("dd", null, statusText() + (agent.state === "older" ? ` · ${t("diagOlder")}` : "") + (agent.elevated ? ` · ${t("diagElevated")}` : "") + (agent.elevated && agent.factory ? ` · ${t("diagFactory")}` : "")),
           agentUp() && agent.state !== "older" && [
             el("dt", null, t("diagHeld")), el("dd", null, heldText() || t("diagNever")),
             el("dt", null, t("diagCounts")), el("dd", null, t("diagCountsText")(agent)),

@@ -75,6 +75,7 @@ extern "system" {
     fn GetDriveTypeW(root: *const u16) -> u32;
     fn CreateMutexW(attributes: *const c_void, owner: i32, name: *const u16) -> Handle;
     fn SetDefaultDllDirectories(flags: u32) -> i32;
+    fn GetSystemWindowsDirectoryW(buffer: *mut u16, size: u32) -> u32;
     fn GetLastError() -> u32;
 }
 
@@ -363,6 +364,29 @@ pub fn ask(spanish: &str, english: &str) -> bool {
     unsafe { MessageBoxW(0, wide(text).as_ptr(), wide("Enye").as_ptr(), MB_YESNO_QUESTION) == IDYES }
 }
 
+/// The folder Windows is installed in, without a final separator; empty if it cannot be known.
+pub fn windows_dir() -> String {
+    let mut buffer = [0u16; 260];
+    // SAFETY: the buffer and its length go together.
+    let len = unsafe { GetSystemWindowsDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+    if len == 0 || len >= buffer.len() {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buffer[..len]).trim_end_matches('\\').to_string()
+}
+
+/// Whether the window of the running agent refuses a message from this process because its
+/// program has more rights. Windows decides that from the two programs themselves, so a program
+/// without those rights cannot arrange it for a window of its own.
+pub fn agent_refuses_messages() -> bool {
+    const ERROR_ACCESS_DENIED: u32 = 5;
+    // SAFETY: plain values; the class name is NUL-terminated. The message is one no Enye handles.
+    unsafe {
+        let hwnd = FindWindowW(wide(AGENT_WINDOW_CLASS).as_ptr(), std::ptr::null());
+        hwnd != 0 && PostMessageW(hwnd, crate::MSG_NOTHING, 0, 0) == 0 && GetLastError() == ERROR_ACCESS_DENIED
+    }
+}
+
 /// Process id of the running agent, or 0.
 pub fn agent_pid() -> u32 {
     let mut pid = 0u32;
@@ -512,6 +536,20 @@ pub fn on_fixed_drive(path: &str) -> bool {
             let root = wide(&format!("{letter}:\\"));
             // SAFETY: NUL-terminated root path.
             unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
+        }
+        _ => false,
+    }
+}
+
+/// The path starts with the letter of a drive that is a folder of another computer.
+pub fn on_network_drive(path: &str) -> bool {
+    const DRIVE_REMOTE: u32 = 4;
+    let mut letters = path.chars();
+    match (letters.next(), letters.next()) {
+        (Some(letter), Some(':')) if letter.is_ascii_alphabetic() => {
+            let root = wide(&format!("{letter}:\\"));
+            // SAFETY: NUL-terminated root path. Asking the kind of a drive connects to nothing.
+            unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_REMOTE }
         }
         _ => false,
     }

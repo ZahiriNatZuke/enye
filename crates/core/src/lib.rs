@@ -24,6 +24,9 @@ pub const AGENT_WINDOW_CLASS: &str = "EnyeAgentWindow";
 pub const MSG_RELOAD: u32 = 0x8000 + 1;
 /// `WM_APP + 16`: do what `wparam` says (`CMD_*`).
 pub const MSG_COMMAND: u32 = 0x8000 + 16;
+/// `WM_APP + 999`: a message no Enye handles. Windows refuses to deliver it to a window of a
+/// program with more rights than the sender, which is how a program without them learns that.
+pub const MSG_NOTHING: u32 = 0x8000 + 999;
 pub const CMD_PAUSE: usize = 1;
 pub const CMD_RESUME: usize = 2;
 pub const CMD_OPEN_SETTINGS: usize = 3;
