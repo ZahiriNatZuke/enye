@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "slug": "enye-first-feedback",
+  "title": "First user feedback: bar at the text cursor, own drop-down, tray options, pause state",
+  "mode": "standard",
+  "traceability": "strict",
+  "status": "planning",
+  "createdAt": "2027-01-02T03:16:07.189Z",
+  "updatedAt": "2027-01-02T03:21:05.462Z",
+  "gates": {
+    "spec": {
+      "status": "approved",
+      "updatedAt": "2027-01-02T03:21:05.215Z",
+      "evidence": "spec.md: 13 requirements with request fragment, criterion and verification; supported by research.md (code references and a caret probe on Notepad and Edge)",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "quality": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "conformance": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "memory": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2027-01-02T03:16:07.189Z",
+      "reason": "SDD change created"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "researching",
+      "at": "2027-01-02T03:21:04.746Z",
+      "reason": "Scope confirmed by the owner"
+    },
+    {
+      "type": "transition",
+      "from": "researching",
+      "to": "specifying",
+      "at": "2027-01-02T03:21:04.978Z",
+      "reason": "research.md written from the code and a caret probe"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2027-01-02T03:21:05.215Z",
+      "evidence": "spec.md: 13 requirements with request fragment, criterion and verification; supported by research.md (code references and a caret probe on Notepad and Edge)",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2027-01-02T03:21:05.462Z",
+      "reason": "Specification approved"
+    }
+  ]
+}
