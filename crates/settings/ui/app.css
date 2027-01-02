@@ -16,8 +16,11 @@
   --pressed: rgba(0, 0, 0, .02);
   --divider: rgba(0, 0, 0, .08);
   --solid: #f3f3f3;
+  --flyout: #f9f9f9;
+  --flyout-border: rgba(0, 0, 0, .12);
   --warn-bg: #fff4ce;
   --warn-icon: #9d5d00;
+  --paused: #c57a00;
   --error-bg: #fde7e9;
   --error-icon: #c42b1c;
   --radius: 4px;
@@ -38,8 +41,11 @@
   --pressed: rgba(255, 255, 255, .04);
   --divider: rgba(255, 255, 255, .08);
   --solid: #202020;
+  --flyout: #2c2c2c;
+  --flyout-border: rgba(0, 0, 0, .4);
   --warn-bg: #433519;
   --warn-icon: #fce100;
+  --paused: #fce100;
   --error-bg: #442726;
   --error-icon: #ff99a4;
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.2 4.3 6 8.1l3.8-3.8' fill='none' stroke='%23c8c8c8' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -73,6 +79,7 @@ nav { padding: 12px 8px; display: flex; flex-direction: column; gap: 4px; overfl
 .brand-state { font-size: 12px; line-height: 16px; color: var(--text-2); display: flex; align-items: center; gap: 6px; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
 .dot.on { background: #0f9d58; }
+.dot.paused { background: var(--paused); }
 .nav-item {
   position: relative; display: flex; align-items: center; gap: 14px; height: 36px; padding: 0 12px; flex: none;
   border: 0; border-radius: var(--radius); background: transparent; color: inherit; font: inherit; text-align: left; width: 100%;
@@ -113,6 +120,14 @@ h2 { font: 600 14px/20px "Segoe UI Variable Text", "Segoe UI"; margin: 28px 0 8p
 }
 .banner .icon { color: var(--warn-icon); }
 .banner.error { background: var(--error-bg); }
+.banner.quiet { background: var(--card); }
+.banner.quiet > .icon { color: var(--text-2); }
+.banner .button { margin: -2px 0; }
+.group.status { margin-bottom: 8px; }
+.group.status .card-control { flex-wrap: wrap; justify-content: flex-end; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 12px 0 0; font-size: 13px; line-height: 18px; user-select: text; }
+.facts dt { color: var(--text-2); }
+.facts dd { margin: 0; text-wrap: pretty; }
 .banner.error > .icon { color: var(--error-icon); }
 .banner .icon-button .icon { color: inherit; }
 .banner-text { flex: 1; font-size: 13px; line-height: 18px; user-select: text; }
@@ -121,27 +136,44 @@ h2 { font: 600 14px/20px "Segoe UI Variable Text", "Segoe UI"; margin: 28px 0 8p
 .link:hover { color: var(--text-2); }
 
 /* Controls */
-button, select, input { font: inherit; color: inherit; }
+button, input { font: inherit; color: inherit; }
 .button {
   height: 32px; padding: 0 14px; border-radius: var(--radius); background: var(--control); flex: none;
   border: 1px solid var(--control-border); border-bottom-color: color-mix(in srgb, var(--control-border) 60%, var(--text) 12%);
 }
-.button:not(.accent):hover, select:hover { background-color: var(--hover); }
+.button:not(.accent):hover, .select:hover { background-color: var(--hover); }
 .button:not(.accent):active { background: var(--pressed); color: var(--text-2); }
 .button.accent { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 .button.accent:hover { background: color-mix(in srgb, var(--accent) 90%, transparent); }
 .button.accent:active { background: color-mix(in srgb, var(--accent) 80%, transparent); }
 .button:disabled, .icon-button:disabled { opacity: .45; }
 .button.accent:disabled { background: var(--control-border-strong); color: var(--on-accent); opacity: 1; }
-select, input[type="text"] {
+.select, input[type="text"] {
   height: 32px; padding: 0 10px; border-radius: var(--radius); background: var(--control);
   border: 1px solid var(--control-border); border-bottom-color: var(--control-border-strong); min-width: 0;
 }
-select {
-  appearance: none; min-width: 200px; padding-right: 32px;
+/* The drop-down list: a button that shows the value, and a list drawn over the page. */
+.select {
+  min-width: 200px; max-width: 280px; padding-right: 32px; text-align: left; flex: none;
   background-image: var(--chevron); background-repeat: no-repeat; background-position: right 10px center; background-size: 12px;
 }
-select option { background: var(--solid); color: var(--text); }
+.select:active, .select[aria-expanded="true"] { background-color: var(--pressed); color: var(--text-2); }
+.select-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.listbox {
+  position: fixed; z-index: 10; overflow-y: auto; padding: 4px; max-width: min(360px, calc(100vw - 16px));
+  background: var(--flyout); border: 1px solid var(--flyout-border); border-radius: 8px; box-shadow: 0 8px 16px rgba(0, 0, 0, .14);
+}
+.option {
+  position: relative; min-height: 32px; padding: 6px 12px; border-radius: var(--radius);
+  display: flex; align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.option + .option { margin-top: 2px; }
+.option.active { background: var(--hover); }
+.option[aria-selected="true"] { background: var(--hover); }
+.option[aria-selected="true"].active { background: color-mix(in srgb, var(--hover) 100%, var(--text) 4%); }
+.option[aria-selected="true"]::before {
+  content: ""; position: absolute; left: 0; top: calc(50% - 8px); width: 3px; height: 16px; border-radius: 2px; background: var(--accent);
+}
 input[type="text"] { user-select: text; cursor: text; }
 input[type="text"]::placeholder { color: var(--text-2); opacity: 1; }
 input[type="text"]:focus { outline: none; border-bottom-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
@@ -207,7 +239,7 @@ input[type="range"]:active::-webkit-slider-thumb { background: radial-gradient(c
 .preview span { unicode-bidi: isolate; flex: none; }
 .add { display: flex; gap: 8px; margin-top: 12px; }
 .add input[type="text"] { flex: 1; }
-.add select { min-width: 132px; }
+.add .select { min-width: 132px; max-width: 220px; }
 .empty { color: var(--text-2); font-size: 13px; line-height: 18px; padding: 10px 2px 2px; }
 
 .screen {
@@ -254,7 +286,12 @@ kbd {
 /* Windows contrast themes replace every colour, so the states are drawn again with the system's own. */
 @media (forced-colors: active) {
   html, body { background: Canvas; }
-  .card, .banner, .screen, .chip, kbd { border-color: CanvasText; }
+  .card, .banner, .screen, .chip, kbd, .listbox { border-color: CanvasText; }
+  .listbox { background: Canvas; box-shadow: none; }
+  .option.active { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .option[aria-selected="true"]::before { forced-color-adjust: none; background: Highlight; }
+  .option[aria-selected="true"].active::before { background: HighlightText; }
+  .dot.paused { background: CanvasText; }
   .switch span::after, .screen button::after, .dot, .nav-item[aria-current="page"]::before { forced-color-adjust: none; background: CanvasText; }
   .switch input:checked + span { forced-color-adjust: none; background: Highlight; border-color: Highlight; }
   .switch input:checked + span::after { background: HighlightText; }

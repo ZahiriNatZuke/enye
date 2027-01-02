@@ -4,8 +4,10 @@
 use std::path::PathBuf;
 
 use enye_core::config::{self, Config};
-use enye_core::{import, keys, sys, tables};
+use enye_core::status::Agent;
+use enye_core::{game, import, keys, sys, tables, CMD_PAUSE, CMD_PUBLISH, CMD_RESUME};
 use serde::Serialize;
+use tauri::Manager;
 
 const AGENT_EXE: &str = "enye.exe";
 const MAX_IMPORT_BYTES: u64 = 1024 * 1024;
@@ -31,29 +33,75 @@ struct State {
     config: Config,
     sets: Vec<SetInfo>,
     key_names: Vec<String>,
-    startup: bool,
+    /// The keys that carry another sign on the keyboard layout in use: name of the key, its sign.
+    key_labels: std::collections::BTreeMap<String, String>,
     /// The programs are on a removable or network drive, where starting with Windows is refused.
     startup_blocked: bool,
-    agent_running: bool,
-    agent_found: bool,
-    powertoys_found: bool,
-    powertoys_active: bool,
-    games_known: usize,
+    agent: AgentInfo,
+    #[serde(flatten)]
+    fresh: Fresh,
     accent: String,
     system_spanish: bool,
     config_dir: String,
     portable: bool,
-    /// The saved settings could not be read and were replaced by the defaults.
+    /// The saved settings were not a configuration and were replaced by the defaults.
     config_reset: bool,
+    /// The saved settings are there but could not be read right now. Nothing may be saved over them.
+    config_unreadable: bool,
     /// Whether Windows draws the Mica backdrop behind the window (Windows 11).
     mica: bool,
     version: &'static str,
 }
 
+/// What can change while the window is open without the window doing it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Fresh {
+    startup: bool,
+    /// Enye is in the list of programs that start with Windows, and Windows has it turned off there.
+    startup_disabled: bool,
+    agent_found: bool,
+    powertoys_found: bool,
+    powertoys_active: bool,
+    games_known: usize,
+    /// Changes when the saved configuration changes.
+    stamp: String,
+}
+
+/// What the running copy of Enye says about itself.
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct AgentInfo {
+    /// `stopped`, `older` (a copy from before 0.2.0, which says nothing else), `running`, `paused` or `off`.
+    state: &'static str,
+    tray_icon: bool,
+    listening: bool,
+    /// Why Enye did not listen the last time it held back, and in which program.
+    held_why: Option<&'static str>,
+    held_program: Option<String>,
+    triggers: u32,
+    bars: u32,
+    picks: u32,
+    focus_lost: u32,
+    fullscreen: u32,
+    /// Path of the copy that runs, when it is not the one next to this window: it reads other settings.
+    other_copy: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Saved {
+    config: Config,
+    /// False when Enye is running and could not be told to read the change.
+    applied: bool,
+    stamp: String,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ImportResult {
-    config: Config,
+    #[serde(flatten)]
+    saved: Saved,
     skipped_sets: Vec<String>,
 }
 
@@ -89,6 +137,62 @@ fn powertoys_settings() -> Option<String> {
     read_small(&powertoys_dir()?.join("QuickAccent").join("settings.json"))
 }
 
+fn fresh(dir: &std::path::Path) -> Fresh {
+    let neighbour = agent_path().map(|path| path.display().to_string());
+    Fresh {
+        startup: neighbour.as_deref().is_some_and(sys::startup_points_to) && !sys::startup_disabled_by_windows(),
+        startup_disabled: neighbour.as_deref().is_some_and(sys::startup_points_to) && sys::startup_disabled_by_windows(),
+        agent_found: neighbour.is_some(),
+        powertoys_found: powertoys_settings().is_some(),
+        powertoys_active: powertoys_quick_accent_active(),
+        games_known: sys::known_games().len(),
+        stamp: config::stamp(dir).to_string(),
+    }
+}
+
+fn agent_info() -> AgentInfo {
+    let status = match sys::agent_status() {
+        Agent::Stopped => {
+            return AgentInfo {
+                state: "stopped",
+                ..AgentInfo::default()
+            }
+        }
+        Agent::Older => None,
+        Agent::Running(status) => Some(status),
+    };
+    let running = sys::agent_exe_path();
+    let neighbour = agent_path().map(|path| path.display().to_string());
+    // An elevated copy does not tell its path to a normal window: unknown is not "another copy".
+    let other_copy = (!running.is_empty() && neighbour.is_some_and(|path| !path.eq_ignore_ascii_case(&running))).then_some(running);
+    let Some(status) = status else {
+        return AgentInfo {
+            state: "older",
+            tray_icon: true,
+            other_copy,
+            ..AgentInfo::default()
+        };
+    };
+    let (held_why, held_program) = status.held.map_or((None, None), |(why, program)| (Some(why.code()), Some(program)));
+    AgentInfo {
+        state: match (status.enabled, status.paused) {
+            (false, _) => "off",
+            (true, true) => "paused",
+            (true, false) => "running",
+        },
+        tray_icon: status.tray_icon,
+        listening: status.listening,
+        held_why,
+        held_program,
+        triggers: status.counts.triggers,
+        bars: status.counts.bars,
+        picks: status.counts.picks,
+        focus_lost: status.counts.focus_lost,
+        fullscreen: status.counts.fullscreen,
+        other_copy,
+    }
+}
+
 #[tauri::command]
 fn load_state() -> State {
     let dir = config::config_dir();
@@ -102,36 +206,81 @@ fn load_state() -> State {
             entries: set.entries.iter().map(|(key, chars)| (*key, chars.to_vec())).collect(),
         })
         .collect();
+    let key_names = keys::all_key_names();
+    let key_labels = key_names
+        .iter()
+        .filter(|name| name.chars().count() > 1)
+        .filter_map(|name| Some((name.clone(), sys::key_label(keys::key_from_name(name)?)?.to_string())))
+        .collect();
     State {
         config,
         sets,
-        key_names: keys::all_key_names(),
-        startup: agent_path().is_some_and(|path| sys::startup_points_to(&path.display().to_string())),
+        key_names,
+        key_labels,
         startup_blocked: !on_fixed_drive(),
-        agent_running: sys::agent_running(),
-        agent_found: agent_path().is_some(),
-        powertoys_found: powertoys_settings().is_some(),
-        powertoys_active: powertoys_quick_accent_active(),
-        games_known: sys::known_games().len(),
+        agent: agent_info(),
+        fresh: fresh(&dir),
         accent: sys::accent_color(),
         system_spanish: sys::ui_language_is_spanish(),
         config_dir: dir.display().to_string(),
         portable: config::is_portable(),
         config_reset: status == config::LoadStatus::Invalid || config::reset_pending(&dir),
+        config_unreadable: status == config::LoadStatus::Unreadable,
         mica: sys::windows_build() >= FIRST_WINDOWS_11_BUILD,
         version: env!("CARGO_PKG_VERSION"),
     }
 }
 
-fn store(config: Config) -> Result<Config, String> {
-    let config = config.sanitize();
-    config::save(&config::config_dir(), &config).map_err(|e| e.to_string())?;
-    sys::notify_agent();
-    Ok(config)
+/// What the window looks at again when it gets the focus back.
+#[tauri::command]
+fn refresh() -> Fresh {
+    fresh(&config::config_dir())
+}
+
+/// The state of the running copy. The window asks once a second while it is visible: it is the
+/// title of a window, read without waking Enye up.
+#[tauri::command]
+fn agent_state(counts: bool) -> AgentInfo {
+    if counts {
+        // The counters are published when something else changes; ask for them as they are now.
+        sys::agent_command(CMD_PUBLISH);
+    }
+    agent_info()
 }
 
 #[tauri::command]
-fn save_config(config: Config) -> Result<Config, String> {
+fn pause_agent(paused: bool) -> bool {
+    sys::agent_command(if paused { CMD_PAUSE } else { CMD_RESUME })
+}
+
+#[tauri::command]
+fn quit_agent() -> bool {
+    sys::close_agent()
+}
+
+fn store(config: Config) -> Result<Saved, String> {
+    let dir = config::config_dir();
+    let config = config.sanitize();
+    config::save(&dir, &config).map_err(|e| e.to_string())?;
+    let applied = !sys::agent_running() || sys::notify_agent();
+    Ok(Saved {
+        config,
+        applied,
+        stamp: config::stamp(&dir).to_string(),
+    })
+}
+
+/// Saves what the window shows. `stamp` is the one the window got with the configuration it is
+/// editing: if the file changed since, or cannot be read right now, nothing is written over it.
+#[tauri::command]
+fn save_config(config: Config, stamp: String) -> Result<Saved, String> {
+    let dir = config::config_dir();
+    if config::load(&dir).1 == config::LoadStatus::Unreadable {
+        return Err("unreadable".to_string());
+    }
+    if config::stamp(&dir).to_string() != stamp {
+        return Err("changed".to_string());
+    }
     store(config)
 }
 
@@ -149,6 +298,26 @@ fn set_startup(enabled: bool) -> bool {
     }
 }
 
+/// The open programs an entry of the excluded list would match, to show how far a short name reaches.
+#[tauri::command]
+fn entry_matches(entry: String) -> Vec<String> {
+    if entry.chars().count() > 260 {
+        return Vec::new();
+    }
+    sys::visible_apps()
+        .into_iter()
+        .filter(|app| game::matches_entry(&app.path.to_lowercase(), &entry))
+        .map(|app| app.exe)
+        .take(12)
+        .collect()
+}
+
+/// Off the main thread: a folder on a network share that is not there can take a while to say so.
+#[tauri::command(async)]
+fn folder_exists(path: String) -> bool {
+    path.chars().count() <= 260 && std::path::Path::new(&path).is_dir()
+}
+
 #[tauri::command]
 fn running_apps() -> Vec<AppInfo> {
     sys::visible_apps()
@@ -163,10 +332,13 @@ fn running_apps() -> Vec<AppInfo> {
 #[tauri::command]
 fn import_powertoys() -> Result<ImportResult, String> {
     let text = powertoys_settings().ok_or("not-found")?;
-    let (current, _) = config::load(&config::config_dir());
+    let (current, status) = config::load(&config::config_dir());
+    if status == config::LoadStatus::Unreadable {
+        return Err("unreadable".to_string());
+    }
     let imported = import::from_powertoys(&text, &current)?;
     Ok(ImportResult {
-        config: store(imported.config)?,
+        saved: store(imported.config)?,
         skipped_sets: imported.skipped_sets,
     })
 }
@@ -186,9 +358,16 @@ fn open_guide() -> bool {
         .is_ok()
 }
 
+/// The window was minimised and has nothing unsaved: with Enye running and its icon in the
+/// notification area, the window closes and the icon is what stays. Returns false, and the window
+/// stays minimised, when there would be nothing left to open it again from.
 #[tauri::command]
-fn agent_running() -> bool {
-    sys::agent_running()
+fn close_to_tray(app: tauri::AppHandle) -> bool {
+    let reachable = matches!(sys::agent_status(), Agent::Running(status) if status.tray_icon) || sys::agent_status() == Agent::Older;
+    if reachable {
+        app.exit(0);
+    }
+    reachable
 }
 
 #[tauri::command]
@@ -202,18 +381,42 @@ fn set_window_theme(window: tauri::WebviewWindow, theme: String) {
 }
 
 fn main() {
+    // One window per configuration: two would overwrite each other's changes. The second one
+    // brings the first to the front and ends.
+    let folder = config::config_dir().display().to_string().to_lowercase();
+    let tag = folder.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    });
+    if !sys::single_instance(&format!("Local\\EnyeSettings-{tag:016x}")) {
+        sys::show_settings_window();
+        return;
+    }
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             load_state,
+            refresh,
             save_config,
             set_startup,
             running_apps,
+            entry_matches,
+            folder_exists,
             import_powertoys,
             start_agent,
-            agent_running,
+            agent_state,
+            pause_agent,
+            quit_agent,
+            close_to_tray,
             open_guide,
             set_window_theme
         ])
+        .on_window_event(|window, event| {
+            // Minimising asks the page, which knows whether something is still unsaved or half typed.
+            if matches!(event, tauri::WindowEvent::Resized(_)) && window.is_minimized().unwrap_or(false) {
+                if let Some(webview) = window.app_handle().get_webview_window(window.label()) {
+                    let _ = webview.eval("window.enyeMinimized && window.enyeMinimized()");
+                }
+            }
+        })
         .setup(|app| {
             // The window is created here, not from the configuration file, so that in portable mode
             // the browser engine keeps its own files next to the program too.

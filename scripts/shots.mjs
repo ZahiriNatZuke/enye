@@ -24,7 +24,7 @@ const send = (method, params = {}) => new Promise(r => { const i = ++id; pending
 const ev = async expression => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result.result?.value;
 for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('h1')`)); i++) await sleep(150);
 await send('Emulation.setDeviceMetricsOverride', { width: 920, height: 640, deviceScaleFactor: 1.5, mobile: false });
-await ev(`state.mica = false; state.agentRunning = true; state.powertoysActive = false; state.powertoysFound = false; state.gamesKnown = 12; state.accent = '#0067c0'; refreshAgent = async () => {}; 1`);
+await ev(`pollAgent = async () => {}; refresh = async () => {}; state.mica = false; state.agent = { state: 'running', trayIcon: true, listening: true, heldWhy: null, heldProgram: null, triggers: 0, bars: 0, picks: 0, focusLost: 0, fullscreen: 0, otherCopy: null }; state.agentFound = true; state.startupDisabled = false; state.powertoysActive = false; state.powertoysFound = false; state.gamesKnown = 12; state.accent = '#0067c0'; 1`);
 const shot = async name => { await sleep(250); const r = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(outDir, name + '.png'), Buffer.from(r.result.data, 'base64')); };
 for (const lang of ['en', 'es']) {
   await ev(`Object.assign(state.config, { language: '${lang}', theme: 'light' }); render(); 1`);

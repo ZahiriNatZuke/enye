@@ -4,7 +4,7 @@
 const invoke = window.__TAURI__.core.invoke;
 const ICONS = {
   general: "\uE713", activation: "\uE765", characters: "\uE8D2", bar: "\uE90E", games: "\uE7FC", about: "\uE946",
-  warning: "\uE7BA", error: "\uEA39", remove: "\uE74D", close: "\uE711", up: "\uE70E", down: "\uE70D",
+  warning: "\uE7BA", error: "\uEA39", remove: "\uE74D", close: "\uE711", up: "\uE70E", down: "\uE70D", info: "\uE946",
 };
 const PAGES = ["general", "activation", "characters", "bar", "games", "about"];
 const TITLES = { general: "navGeneral", activation: "navActivation", characters: "navCharacters", bar: "navBar", games: "navGames", about: "navAbout" };
@@ -16,16 +16,26 @@ const POSITIONS = [
 // The same limits the program applies when it saves (crates/core/src/config.rs).
 const MAX_CUSTOM_CHARS = 8;
 const MAX_CUSTOM_PER_KEY = 24;
-const CONTROLS = "button, input, select";
+const CONTROLS = "button, input";
+// The signs the gesture keys carry on a US keyboard, which is how the configuration names them.
+const US_SIGNS = { comma: ",", period: ".", minus: "-", plus: "=", slash: "/", backslash: "\\", semicolon: ";", quote: "'" };
+const LISTS = ["excludedApps", "allowedApps", "gameFolders"];
 const narrow = matchMedia("(max-width: 760px)");
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 let state = null;
 let page = "general";
-let saveTimer = 0;
+let saving = false;
+let unsaved = false;
 let descriptions = 0;
+/** The drop-down list that is open, if any. */
+let openList = null;
+let renderWhenListCloses = false;
 /** Things that live only while the window is open: open lists, messages, what to focus next. */
-let transient = { picker: null, importMessage: "", importConfirm: false, customKey: "a", error: "", notes: {}, undo: null, starting: false, focus: null, text: null };
+let transient = {
+  picker: null, importMessage: "", importConfirm: false, customKey: "a", error: "", notes: {}, undo: null, starting: false, focus: null, text: null,
+  drafts: {}, saveFailed: "", unapplied: false, added: null, holdBefore: "space",
+};
 
 function lang() {
   const choice = state.config.language;
@@ -84,23 +94,68 @@ function fail(key, detail) {
   render();
 }
 
-function save() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    const sent = JSON.stringify(state.config);
-    try {
-      const stored = await invoke("save_config", { config: state.config });
-      if (JSON.stringify(state.config) !== sent) return; // a newer change is already on its way
-      state.config = stored;
-      const adjusted = JSON.stringify(stored) !== sent;
-      if (transient.error || adjusted) {
-        transient.error = "";
-        render();
-      }
-    } catch (error) {
-      fail("saveError", error);
+/** An action worked: what the previous attempt complained about no longer applies. */
+function solved() {
+  transient.error = "";
+}
+
+const agentUp = () => state.agent.state !== "stopped";
+
+/** Saves at once. A change made while a save is on its way is saved right after it, never dropped. */
+async function save() {
+  if (state.configUnreadable) return;
+  if (saving) {
+    unsaved = true;
+    return;
+  }
+  saving = true;
+  const sent = JSON.stringify(state.config);
+  let redraw = false;
+  try {
+    const saved = await invoke("save_config", { config: state.config, stamp: state.stamp });
+    state.stamp = saved.stamp;
+    if (JSON.stringify(state.config) === sent && JSON.stringify(saved.config) !== sent) {
+      // The program cleaned something up (a quoted path, a value out of range): show what was kept.
+      state.config = saved.config;
+      redraw = true;
     }
-  }, 150);
+    const added = transient.added;
+    transient.added = null;
+    if (added && saved.config[added.key].length <= added.before) {
+      tell(added.key, t("notAdded")(added.value));
+      redraw = true;
+    }
+    if (transient.saveFailed || transient.unapplied !== !saved.applied) redraw = true;
+    transient.saveFailed = "";
+    transient.unapplied = !saved.applied;
+  } catch (error) {
+    if (error === "changed") {
+      saving = false;
+      unsaved = false;
+      return reloadConfig("changedElsewhere");
+    }
+    if (error === "unreadable") state.configUnreadable = true;
+    else transient.saveFailed = String(error);
+    redraw = true;
+  }
+  saving = false;
+  if (unsaved && !transient.saveFailed && !state.configUnreadable) {
+    unsaved = false;
+    return save();
+  }
+  if (redraw) render();
+}
+
+/** Reads everything again from disk: after another program changed the file, or to try again. */
+async function reloadConfig(noteKey) {
+  try {
+    state = await invoke("load_state");
+    Object.assign(transient, { undo: null, notes: {}, saveFailed: "", error: noteKey ? t(noteKey) : "" });
+    invoke("set_window_theme", { theme: state.config.theme });
+  } catch (error) {
+    transient.error = `${t("actionError")} (${error})`;
+  }
+  render();
 }
 
 /** `undo` ({ key, text }) offers to take this change back, next to the list it came from. */
@@ -109,6 +164,7 @@ function change(patch, rerender = true, undo = null) {
   Object.assign(state.config, patch);
   // A remark about the previous attempt no longer applies once something else changes.
   transient.notes = {};
+  transient.importMessage = "";
   transient.undo = undo && { ...undo, config: before };
   if (undo) announce(undo.text);
   save();
@@ -133,7 +189,7 @@ function card(title, desc, control, options = {}) {
     options.icon && icon(options.icon),
     el("div", { class: "card-text" }, el("div", { class: "card-title" }, title), desc && el("div", { class: "card-desc", id }, desc)),
     el("div", { class: "card-control" }, control));
-  if (id) node.querySelector(".card-control :is(input, select)")?.setAttribute("aria-describedby", id);
+  if (id) node.querySelector(".card-control :is(input, .select)")?.setAttribute("aria-describedby", id);
   return options.disabled ? disable(node) : node;
 }
 
@@ -147,18 +203,136 @@ function toggle(checked, onchange, label, fid) {
 }
 
 function toggleCard(key, title, desc, options) {
-  return card(t(title), desc, toggle(state.config[key], v => change({ [key]: v }), t(title)), options);
+  return card(t(title), desc, toggle(state.config[key], v => change({ [key]: v }), t(title), "tg-" + key), options);
 }
 
-function select(value, choices, onchange, label) {
-  return el("select", { "aria-label": label, onchange: e => onchange(e.target.value) },
-    choices.map(([id, text]) => el("option", { value: id, selected: id === value }, text)));
+// ---- Drop-down list ----------------------------------------------------------
+// The system's own list opens outside the page and cannot be styled, so this one is drawn here: a
+// button that shows the value and a list over the page. The keyboard stays on the button.
+
+function select(value, choices, onchange, label, fid) {
+  const current = choices.find(([id]) => id === value) || choices[0];
+  const button = el("button", {
+    class: "select", type: "button", role: "combobox", "aria-haspopup": "listbox", "aria-expanded": "false", "aria-label": label, "data-fid": fid,
+    onclick: () => (openList?.fid === fid ? closeList() : showList(button, choices, value, onchange, label)),
+    onkeydown: e => listKey(e, button, choices, value, onchange, label),
+  }, el("span", { class: "select-text" }, current[1]));
+  return button;
+}
+
+function showList(button, choices, value, onpick, label) {
+  closeList();
+  const fid = button.dataset.fid;
+  const id = "list-" + fid;
+  const layer = el("div", { class: "listbox", role: "listbox", id, "aria-label": label },
+    choices.map(([choice, text], index) => el("div", {
+      class: "option", role: "option", id: `${id}-${index}`, "aria-selected": String(choice === value),
+      onclick: () => pickOption(index), onmousemove: () => setActive(index, false),
+    }, text)));
+  document.body.append(layer);
+  // Below the button; above it when there is no room; never taller than the window.
+  const box = button.getBoundingClientRect();
+  const room = innerHeight - 16;
+  layer.style.maxHeight = Math.min(324, room) + "px";
+  layer.style.minWidth = box.width + "px";
+  const height = layer.offsetHeight;
+  const below = box.bottom + 2;
+  const top = below + height <= innerHeight - 8 ? below : Math.max(8, box.top - 2 - height);
+  layer.style.top = top + "px";
+  layer.style.left = Math.max(8, Math.min(box.left, innerWidth - 8 - layer.offsetWidth)) + "px";
+  button.setAttribute("aria-expanded", "true");
+  button.setAttribute("aria-controls", id);
+  // Where the page was when the list opened: giving the button the focus can scroll it into view, and that
+  // scroll is only announced afterwards. It must not close the list that was just opened.
+  const scrolled = document.getElementById("page").scrollTop;
+  openList = { fid, button, layer, choices, value, onpick, scrolled, active: -1, typed: "", typedAt: 0 };
+  setActive(Math.max(0, choices.findIndex(([choice]) => choice === value)), true);
+}
+
+function setActive(index, scroll) {
+  const list = openList;
+  if (!list || index === list.active) return;
+  list.layer.children[list.active]?.classList.remove("active");
+  list.active = index;
+  const option = list.layer.children[index];
+  option.classList.add("active");
+  list.button.setAttribute("aria-activedescendant", option.id);
+  if (scroll) option.scrollIntoView({ block: "nearest" });
+}
+
+function closeList() {
+  const list = openList;
+  if (!list) return;
+  openList = null;
+  list.layer.remove();
+  for (const name of ["aria-controls", "aria-activedescendant"]) list.button.removeAttribute(name);
+  list.button.setAttribute("aria-expanded", "false");
+  if (renderWhenListCloses) {
+    renderWhenListCloses = false;
+    render();
+  }
+}
+
+function pickOption(index) {
+  const { choices, value, onpick, fid } = openList;
+  closeList();
+  transient.focus = fid;
+  if (choices[index][0] !== value) onpick(choices[index][0]);
+  else restoreFocus(null);
+}
+
+function listKey(event, button, choices, value, onpick, label) {
+  const { key } = event;
+  const typing = key.length === 1 && key !== " " && !event.ctrlKey && !event.altKey && !event.metaKey;
+  if (!openList) {
+    if (["Enter", " ", "ArrowDown", "ArrowUp", "F4"].includes(key) || typing) {
+      event.preventDefault();
+      showList(button, choices, value, onpick, label);
+      if (typing) typeAhead(key);
+    }
+    return;
+  }
+  const last = choices.length - 1;
+  const moves = { ArrowDown: openList.active + 1, ArrowUp: openList.active - 1, Home: 0, End: last, PageDown: openList.active + 8, PageUp: openList.active - 8 };
+  if (key === "Escape" || (key === "ArrowUp" && event.altKey)) {
+    event.preventDefault();
+    event.stopPropagation();
+    closeList();
+  } else if (key in moves) {
+    event.preventDefault();
+    setActive(Math.max(0, Math.min(last, moves[key])), true);
+  } else if (key === "Enter" || key === " ") {
+    event.preventDefault();
+    pickOption(openList.active);
+  } else if (key === "Tab") {
+    // As in the system's own lists: the highlighted choice is taken and the focus moves on.
+    pickOption(openList.active);
+  } else if (typing) {
+    event.preventDefault();
+    typeAhead(key);
+  }
+}
+
+/** Typing jumps to the choice that starts with what was typed; the same letter again goes to the next one. */
+function typeAhead(key) {
+  const list = openList;
+  const now = Date.now();
+  list.typed = now - list.typedAt > 700 ? key : list.typed + key;
+  list.typedAt = now;
+  const plain = text => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const wanted = plain(list.typed);
+  const same = [...wanted].every(c => c === wanted[0]);
+  const texts = list.choices.map(([, text]) => plain(text));
+  const from = same ? list.active + 1 : list.active;
+  const order = texts.map((_, i) => (from + i) % texts.length);
+  const found = order.find(i => texts[i].startsWith(same ? wanted[0] : wanted));
+  if (found !== undefined) setActive(found, true);
 }
 
 function slider(key, min, max, label) {
   const value = el("span", { class: "range-value", "aria-hidden": "true" });
   const input = el("input", {
-    type: "range", min, max, step: 10, value: state.config[key], "aria-label": label,
+    type: "range", min, max, step: 10, value: state.config[key], "aria-label": label, "data-fid": "sl-" + key,
     oninput: () => paint(),
     onchange: e => change({ [key]: Number(e.target.value) }, false),
   });
@@ -179,6 +353,7 @@ const note = key => (transient.undo?.key === key
 function undoLast() {
   const { key, config } = transient.undo;
   Object.assign(transient, { undo: null, notes: {}, importMessage: "", focus: key === "import" ? "import" : "add-" + key });
+  if (page !== (key === "import" ? "about" : key === "custom" ? "characters" : "games")) transient.focus = "@page";
   state.config = JSON.parse(config);
   save();
   invoke("set_window_theme", { theme: state.config.theme });
@@ -199,26 +374,63 @@ function forget(key) {
   document.querySelector(`[data-note="${key}"]`)?.remove();
 }
 
+/** A text box whose half-typed content survives a redraw and a change of page. */
+function draftInput(fid, props) {
+  const input = el("input", { type: "text", spellcheck: false, "data-fid": fid, value: transient.drafts[fid] || "", ...props });
+  input.addEventListener("input", () => {
+    if (input.value) transient.drafts[fid] = input.value;
+    else delete transient.drafts[fid];
+  });
+  return input;
+}
+
+/** What the program would keep of a typed entry: without the quotes and the invisible marks that "Copy as path" adds. */
+const cleanEntry = text => text.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim().replace(/^"+|"+$/g, "").trim();
+/** A full path below a drive or a share, as the program requires for a folder of games. */
+const isFolderPath = text => /^[a-z]:[\\/]+[^\\/]/i.test(text) || /^\\\\[^\\]+\\[^\\]+/.test(text);
+
 function addRow(key, placeholder, extra) {
   const items = state.config[key];
-  const input = el("input", { type: "text", placeholder, "aria-label": placeholder, spellcheck: false, maxLength: 260, "data-fid": "add-" + key });
-  const add = () => {
-    const value = input.value.trim();
-    if (!value) return;
-    if (items.some(i => i.toLowerCase() === value.toLowerCase())) {
-      tell(key, t("duplicate"));
-      Object.assign(transient, { focus: "add-" + key, text: input.value });
-      render();
-      return;
-    }
-    input.value = "";
-    tell(key, "");
-    transient.focus = "add-" + key;
-    change({ [key]: [...items, value] });
+  const fid = "add-" + key;
+  const input = draftInput(fid, { placeholder, "aria-label": placeholder, maxLength: 260 });
+  const refuse = text => {
+    tell(key, text);
+    Object.assign(transient, { focus: fid, text: input.value });
+    render();
   };
-  input.addEventListener("keydown", e => { if (e.key === "Enter") add(); });
+  const add = () => {
+    const value = cleanEntry(input.value);
+    if (!value) return;
+    if (items.some(i => i.toLowerCase() === value.toLowerCase())) return refuse(t("duplicate"));
+    if (items.length >= 200) return refuse(t("listFull"));
+    if (key === "gameFolders" && !isFolderPath(value)) return refuse(t("folderInvalid"));
+    input.value = "";
+    delete transient.drafts[fid];
+    tell(key, "");
+    transient.focus = fid;
+    addEntry(key, value);
+  };
+  input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.repeat) add(); });
   input.addEventListener("input", () => forget(key));
-  return [el("div", { class: "add" }, input, el("button", { class: "button", onclick: add }, t("add")), extra), note(key)];
+  return [el("div", { class: "add" }, input, el("button", { class: "button", "data-fid": "addbtn-" + key, onclick: add }, t("add")), extra), note(key)];
+}
+
+/** Adds to a list and then says what the user could not have guessed: how far the entry reaches. */
+async function addEntry(key, value) {
+  transient.added = { key, value, before: state.config[key].length };
+  change({ [key]: [...state.config[key], value] });
+  try {
+    if (key === "gameFolders") {
+      if (!(await invoke("folder_exists", { path: value }))) tell(key, t("folderMissing"));
+    } else {
+      const names = await invoke("entry_matches", { entry: value });
+      const others = names.filter(name => ![value.toLowerCase(), value.toLowerCase() + ".exe"].includes(name.toLowerCase()));
+      if (others.length) tell(key, t("matchesAlso")(others.join(", ")));
+    }
+  } catch {
+    return;
+  }
+  if (transient.notes[key]) render();
 }
 
 function itemRows(key, emptyText) {
@@ -226,10 +438,37 @@ function itemRows(key, emptyText) {
   if (!items.length) return el("div", { class: "empty" }, emptyText);
   return el("div", { class: "row-list" }, items.map(item => el("div", { class: "row" },
     el("span", { class: "grow", title: item }, item),
-    el("button", { class: "icon-button", title: t("remove"), "aria-label": `${t("remove")} ${item}`, onclick: () => change({ [key]: items.filter(i => i !== item) }, true, { key, text: t("removed")(item) }) }, icon("remove")))));
+    el("button", { class: "icon-button", "data-fid": `rm-${key}-${item}`, title: t("remove"), "aria-label": `${t("remove")} ${item}`, onclick: () => change({ [key]: items.filter(i => i !== item) }, true, { key, text: t("removed")(item) }) }, icon("remove")))));
 }
 
-const keyLabel = name => (name.length === 1 ? name.toUpperCase() : t("keyNames")[name] || name);
+/** The name of a gesture key. A sign key is shown by what it types on the keyboard in use. */
+function keyLabel(name) {
+  if (name.length === 1) return name.toUpperCase();
+  const sign = state.keyLabels[name];
+  if (!sign || sign === US_SIGNS[name]) return t("keyNames")[name] || name;
+  return `${sign}  ·  ${t("usKey")(US_SIGNS[name])}`;
+}
+
+/** A letter that opens the bar with the sets in use, for the examples. */
+function exampleKey() {
+  const active = state.config.sets.map(id => state.sets.find(s => s.id === id)).filter(Boolean);
+  const keys = new Set([...active.flatMap(set => set.entries.map(([key]) => key)), ...Object.keys(state.config.custom)]);
+  return ["n", "a", "e", "o", "u", "c", "s"].find(key => keys.has(key)) || [...keys].find(key => key.length === 1) || "n";
+}
+
+/** What Enye is doing right now, in a couple of words. */
+function statusText() {
+  return t({ stopped: "stopped", older: "running", running: "running", paused: "paused", off: "turnedOff" }[state.agent.state]);
+}
+
+/** Why Enye held back the last time, as a sentence, or nothing if it never did or the cause is gone. */
+function heldText() {
+  const { heldWhy, heldProgram } = state.agent;
+  if (!heldWhy || !heldProgram) return null;
+  if (heldWhy !== "excluded" && heldWhy !== "fullscreen" && isAllowed(heldProgram)) return null;
+  return t("held")[heldWhy](heldProgram);
+}
+const isAllowed = program => state.config.allowedApps.some(entry => entry.toLowerCase() === program.toLowerCase());
 
 /** Key caps in a sentence: "A", "A or B", "A, B or C". */
 function keyCaps(names) {
@@ -238,22 +477,51 @@ function keyCaps(names) {
 
 // ---- Pages -----------------------------------------------------------------
 
+const banner = (text, ...actions) => el("div", { class: "banner" }, icon("warning"), el("div", { class: "banner-text" }, text), actions);
+const action = (fid, text, onclick, accent) => el("button", { class: "button" + (accent ? " accent" : ""), "data-fid": fid, onclick }, text);
+
+/** What Enye is doing, on top of the first page: the one place that explains "it does not work". */
+function statusBlock() {
+  const agent = state.agent;
+  if (agent.state === "stopped") {
+    return banner(state.agentFound ? t("notRunning") : t("agentMissing"),
+      state.agentFound && el("button", { class: "button accent", "data-fid": "start", disabled: transient.starting, onclick: startAgent }, transient.starting ? t("starting") : t("start")));
+  }
+  if (agent.state === "older") return banner(t("olderAgent"), state.agentFound && action("restart", t("restart"), restartAgent, true));
+  if (agent.state === "paused") return banner(t("pausedNow"), action("resume", t("resume"), () => setPaused(false), true));
+  if (agent.state === "off") return null;
+  const held = heldText();
+  const notGame = held && ["windows-game", "game-folder"].includes(agent.heldWhy);
+  return el("div", { class: "group status" }, card(t("runningNow"), held || t("runningDesc"), [
+    notGame && action("not-game", t("notGame"), () => allowProgram(agent.heldProgram)),
+    held && agent.heldWhy === "excluded" && action("see-excluded", t("seeList"), () => goTo("games")),
+    action("pause", t("pause"), () => setPaused(true)),
+  ], { icon: "info" }));
+}
+
 const pages = {
   general() {
+    const hold = state.config.trigger === "hold";
     return [
-      state.configReset && el("div", { class: "banner" }, icon("warning"), el("div", { class: "banner-text" }, t("configReset"))),
-      !state.agentRunning && el("div", { class: "banner" }, icon("warning"),
-        el("div", { class: "banner-text" }, state.agentFound ? t("notRunning") : t("agentMissing")),
-        state.agentFound && el("button", { class: "button accent", disabled: transient.starting, onclick: startAgent }, transient.starting ? t("starting") : t("start"))),
-      state.powertoysActive && el("div", { class: "banner" }, icon("warning"), el("div", { class: "banner-text" }, t("ptConflict"))),
+      state.configReset && banner(t("configReset")),
+      state.agent.otherCopy && banner(t("otherCopy")(state.agent.otherCopy)),
+      statusBlock(),
+      transient.unapplied && agentUp() && banner(t("unapplied"), state.agentFound && action("restart", t("restart"), restartAgent)),
+      state.powertoysActive && banner(t("ptConflict")),
       el("div", { class: "group" },
-        toggleCard("enabled", "enabled", t("enabledDesc")),
-        card(t("startup"), state.startupBlocked ? t("startupBlocked") : t("startupDesc"), toggle(state.startup, setStartup, t("startup")),
-          { disabled: !state.agentFound || state.startupBlocked }),
+        toggleCard("enabled", "enabled", hold ? t("enabledDescHold") : t("enabledDesc")),
+        card(t("startup"), state.startupBlocked ? t("startupBlocked") : state.startupDisabled ? t("startupDisabled") : t("startupDesc"),
+          toggle(state.startup, setStartup, t("startup"), "tg-startup"), { disabled: !state.agentFound || state.startupBlocked }),
+        toggleCard("trayIcon", "trayIcon", state.config.trayIcon ? t("trayIconDesc") : t("trayIconOff")),
+        !state.config.trayIcon && agentUp() && card(t("quitTitle"), t("quitDesc"), action("quit-agent", t("quit"), quitAgent), { sub: true }),
         card(t("language"), t("languageDesc"), select(state.config.language,
-          [["auto", t("langAuto")], ["es", "Español"], ["en", "English"]], v => change({ language: v }), t("language"))),
+          [["auto", t("langAuto")], ["es", "Español"], ["en", "English"]], v => change({ language: v }), t("language"), "sel-language")),
         card(t("theme"), t("themeDesc"), select(state.config.theme,
-          [["auto", t("themeAuto")], ["light", t("themeLight")], ["dark", t("themeDark")]], v => change({ theme: v }), t("theme")))),
+          [["auto", t("themeAuto")], ["light", t("themeLight")], ["dark", t("themeDark")]], v => change({ theme: v }), t("theme"), "sel-theme"))),
+      el("h2", null, t("commonTitle")),
+      el("div", { class: "group" },
+        card(t("trHold"), t("holdOnlyDesc"), toggle(hold, setHoldOnly, t("trHold"), "tg-holdOnly")),
+        toggleCard("sortByUsage", "sortUsage", t("sortUsageDesc"))),
     ];
   },
 
@@ -267,13 +535,13 @@ const pages = {
     return [
       el("div", { class: "group" },
         card(t("trigger"), t("triggerDesc"), select(trigger,
-          [["space", t("trSpace")], ["arrows", t("trArrows")], ["both", t("trBoth")], ["hold", t("trHold")]], v => change({ trigger: v }), t("trigger"))),
+          [["space", t("trSpace")], ["arrows", t("trArrows")], ["both", t("trBoth")], ["hold", t("trHold")]], v => change({ trigger: v }), t("trigger"), "sel-trigger")),
         hold
           ? card(t("holdDelay"), t("holdDelayDesc"), slider("holdDelayMs", 200, 2000, t("holdDelay")))
           : card(t("inputDelay"), t("inputDelayDesc"), slider("inputDelayMs", 100, 1000, t("inputDelay")))),
       el("h2", null, t("howTitle")),
       el("div", { class: "card block" }, el("ol", { class: "steps" },
-        el("li", null, t("how1"), " ", el("kbd", null, "N"), "."),
+        el("li", null, t("how1"), " ", el("kbd", null, keyLabel(exampleKey())), "."),
         hold ? el("li", null, t("how2hold")) : el("li", null, t("how2"), " ", keyCaps(triggerKeys), "."),
         el("li", null, t("how3"), " ", keyCaps(moveKeys), "."),
         el("li", null, t("how4")),
@@ -306,7 +574,7 @@ const pages = {
     };
 
     const custom = Object.entries(state.config.custom);
-    const input = el("input", { type: "text", placeholder: t("addChars"), "aria-label": t("addChars"), spellcheck: false, "data-fid": "add-custom" });
+    const input = draftInput("add-custom", { placeholder: t("addChars"), "aria-label": t("addChars") });
     const addCustom = () => {
       const chars = input.value.split(/\s+/).filter(Boolean);
       if (!chars.length) return;
@@ -322,12 +590,13 @@ const pages = {
         render();
       } else {
         input.value = "";
+        delete transient.drafts["add-custom"];
         transient.text = null;
         tell("custom", "");
         change({ custom: { ...state.config.custom, [key]: next } });
       }
     };
-    input.addEventListener("keydown", e => { if (e.key === "Enter") addCustom(); });
+    input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.repeat) addCustom(); });
     input.addEventListener("input", () => forget("custom"));
     const removeCustom = (key, ch) => {
       const next = { ...state.config.custom, [key]: state.config.custom[key].filter(c => c !== ch) };
@@ -344,16 +613,16 @@ const pages = {
       available.length > 0 && el("div", { class: "group" }, available.map(set => setCard(set, -1))),
       el("h2", null, t("customTitle")),
       el("div", { class: "card block" },
-        el("div", { class: "card-desc" }, t("customLead")),
+        el("div", { class: "card-desc" }, state.config.sortByUsage ? t("customLeadSorted") : t("customLead")),
         el("div", { class: "add" },
-          select(transient.customKey, state.keyNames.map(k => [k, keyLabel(k)]), v => { transient.customKey = v; }, t("key")),
-          input, el("button", { class: "button", onclick: addCustom }, t("add"))),
+          select(transient.customKey, state.keyNames.map(k => [k, keyLabel(k)]), v => { transient.customKey = v; render(); }, t("key"), "sel-key"),
+          input, el("button", { class: "button", "data-fid": "addbtn-custom", onclick: addCustom }, t("add"))),
         note("custom"),
         custom.length
           ? el("div", { class: "row-list" }, custom.map(([key, chars]) => el("div", { class: "row" },
               el("span", { class: "key" }, keyLabel(key)),
               el("div", { class: "chips grow" }, chars.map(c => el("span", { class: "chip" }, el("span", null, c),
-                el("button", { title: t("remove"), "aria-label": `${t("remove")} ${c}`, onclick: () => removeCustom(key, c) }, icon("close"))))))))
+                el("button", { "data-fid": `rmc-${key}-${c}`, title: t("remove"), "aria-label": `${t("remove")} ${c}`, onclick: () => removeCustom(key, c) }, icon("close"))))))))
           : el("div", { class: "empty" }, t("noCustom"))),
     ];
   },
@@ -364,11 +633,12 @@ const pages = {
     const arrowsOpen = ["arrows", "both"].includes(state.config.trigger);
     return [
       el("div", { class: "group" },
-        card(t("position"), t("positionDesc"), [
+        toggleCard("atCaret", "atCaret", t("atCaretDesc")),
+        card(t("position"), state.config.atCaret ? t("positionFallback") : t("positionDesc"), [
           el("span", { class: "value-label" }, names[state.config.position]),
           el("div", { class: "screen", role: "group", "aria-label": t("position") },
             POSITIONS.map(([id, cls]) => el("button", {
-              class: cls, title: names[id], "aria-label": names[id], "aria-pressed": String(state.config.position === id), onclick: () => change({ position: id }),
+              class: cls, "data-fid": "pos-" + id, title: names[id], "aria-label": names[id], "aria-pressed": String(state.config.position === id), onclick: () => change({ position: id }),
             }))),
         ]),
         toggleCard("sortByUsage", "sortUsage", t("sortUsageDesc")),
@@ -390,6 +660,10 @@ const pages = {
     const folders = el("div", { class: "card block" },
       el("div", { class: "card-desc" }, t("ownFoldersLead")),
       addRow("gameFolders", t("folderPath")), itemRows("gameFolders", t("noFolders")));
+    const allowed = el("div", { class: "card block" },
+      el("div", { class: "card-desc" }, t("allowedLead")),
+      addRow("allowedApps", t("exeName")), itemRows("allowedApps", t("noAllowed")));
+    const counted = key => (state.config[key].length ? el("span", { class: "count" }, String(state.config[key].length)) : null);
     return [
       el("div", { class: "group" },
         toggleCard("gameMode", "gameMode", t("gameModeDesc"), { icon: "games" }),
@@ -398,7 +672,9 @@ const pages = {
         toggleCard("detectFullscreen", "fullscreen", t("fullscreenDesc"), { sub: true, disabled: off })),
       el("h2", null, t("ownFolders")),
       off || !state.config.detectGameFolders ? disable(folders) : folders,
-      el("h2", null, t("excluded"), state.config.excludedApps.length ? el("span", { class: "count" }, String(state.config.excludedApps.length)) : null),
+      el("h2", null, t("allowed"), counted("allowedApps")),
+      off ? disable(allowed) : allowed,
+      el("h2", null, t("excluded"), counted("excludedApps")),
       el("div", { class: "card block" },
         el("div", { class: "card-desc" }, t("excludedLead")),
         addRow("excludedApps", t("exeName"), pickerButton),
@@ -411,17 +687,30 @@ const pages = {
 
   about() {
     const confirming = transient.importConfirm;
+    const agent = state.agent;
+    // A held Enter must not walk through "Import" and "Replace" on its own.
+    const once = e => { if (e.repeat) e.preventDefault(); };
+    const ask = on => { transient.importConfirm = on; transient.focus = on ? "import-cancel" : "import"; render(); };
     return [
       el("div", { class: "group" },
         card("Enye", `${t("version")} ${state.version}`, null),
-        card(t("guide"), t("guideDesc"), el("button", { class: "button", onclick: openGuide }, t("open"))),
+        card(t("guide"), t("guideDesc"), action("guide", t("open"), openGuide)),
         state.powertoysFound && card(t("importTitle"), confirming ? t("importConfirm") : transient.importMessage || t("importDesc"), confirming
-          ? [el("button", { class: "button accent", "data-fid": "import", onclick: importPowerToys }, t("importReplace")),
-             el("button", { class: "button", onclick: () => { transient.importConfirm = false; transient.focus = "import"; render(); } }, t("cancel"))]
+          ? [el("button", { class: "button accent", "data-fid": "import-replace", onkeydown: once, onclick: importPowerToys }, t("importReplace")),
+             el("button", { class: "button", "data-fid": "import-cancel", onkeydown: once, onclick: () => ask(false) }, t("cancel"))]
           : [transient.undo?.key === "import" && el("button", { class: "button", "data-fid": "undo", onclick: undoLast }, t("undo")),
-             el("button", { class: "button", "data-fid": "import", onclick: () => { transient.importConfirm = true; transient.focus = "import"; render(); } }, t("importButton"))]),
+             el("button", { class: "button", "data-fid": "import", onkeydown: once, onclick: () => ask(true) }, t("importButton"))]),
         card(state.portable ? t("portableFolder") : t("configFolder"),
           el("div", null, el("span", { class: "mono" }, state.configDir), state.portable && el("div", null, t("portableDesc"))), null)),
+      el("h2", null, t("diagTitle")),
+      el("div", { class: "card block" },
+        el("div", { class: "card-desc" }, t("diagLead")),
+        el("dl", { class: "facts" },
+          el("dt", null, t("diagState")), el("dd", null, statusText() + (agent.state === "older" ? ` · ${t("diagOlder")}` : "")),
+          agentUp() && agent.state !== "older" && [
+            el("dt", null, t("diagHeld")), el("dd", null, heldText() || t("diagNever")),
+            el("dt", null, t("diagCounts")), el("dd", null, t("diagCountsText")(agent)),
+          ])),
       el("h2", null, t("privacyTitle")),
       el("div", { class: "card block" }, el("div", { class: "card-desc" }, t("privacy"))),
     ];
@@ -430,47 +719,128 @@ const pages = {
 
 // ---- Actions ---------------------------------------------------------------
 
+/** The things that can change behind the window's back: read again when it gets the focus. */
+async function refresh() {
+  try {
+    const fresh = await invoke("refresh");
+    const { stamp, ...rest } = fresh;
+    const changed = Object.entries(rest).some(([key, value]) => state[key] !== value);
+    Object.assign(state, rest);
+    // Another program wrote the settings (another copy's window, an import, an editor): show those.
+    if (stamp !== state.stamp && !saving && !unsaved && !transient.saveFailed) return reloadConfig(null);
+    if (changed) render();
+  } catch {
+    // Nothing to show: the next focus tries again.
+  }
+}
+
 async function setStartup(enabled) {
   try {
     const done = await invoke("set_startup", { enabled });
-    state.startup = (await invoke("load_state")).startup;
+    const { stamp: _stamp, ...fresh } = await invoke("refresh");
+    Object.assign(state, fresh);
     if (!done) return fail("startupError");
+    solved();
   } catch (error) {
     return fail("startupError", error);
   }
   render();
 }
 
+/** "Just hold the letter" is one of the activation keys; turning it off goes back to the one before. */
+function setHoldOnly(on) {
+  if (on) transient.holdBefore = state.config.trigger === "hold" ? "space" : state.config.trigger;
+  change({ trigger: on ? "hold" : transient.holdBefore });
+}
+
+/** Asks the running copy for its state. Redraws only when something changed. */
+async function pollAgent() {
+  if (document.hidden) return;
+  let agent;
+  try {
+    agent = await invoke("agent_state", { counts: page === "about" });
+  } catch {
+    return;
+  }
+  if (JSON.stringify(agent) === JSON.stringify(state.agent)) return;
+  const spoken = agent.state !== state.agent.state;
+  state.agent = agent;
+  if (agent.state === "stopped") transient.unapplied = false;
+  if (spoken) announce(`Enye: ${statusText()}`);
+  if (openList) renderWhenListCloses = true;
+  else render();
+}
+
+/** Waits for the running copy to reach (or leave) a state, for as long as starting a program can take. */
+async function waitForAgent(done) {
+  for (const wait of [150, 300, 500, 900, 1500]) {
+    await sleep(wait);
+    state.agent = await invoke("agent_state", { counts: false });
+    if (done(state.agent.state)) return true;
+  }
+  return false;
+}
+
 async function startAgent() {
   transient.starting = true;
+  transient.focus = "@page";
   render();
   let started = false;
   try {
-    started = await invoke("start_agent");
-    // The agent needs a moment to create its window; give it a few chances before calling it a failure.
-    for (const wait of [300, 500, 900, 1500]) {
-      if (!started || state.agentRunning) break;
-      await sleep(wait);
-      state.agentRunning = await invoke("agent_running");
-    }
+    started = (await invoke("start_agent")) && (await waitForAgent(now => now !== "stopped"));
   } catch {
     started = false;
   }
   transient.starting = false;
-  if (started && state.agentRunning) {
-    announce(t("running"));
-    render();
-  } else {
-    fail("startError");
-  }
+  if (!started) return fail("startError");
+  solved();
+  announce(`Enye: ${statusText()}`);
+  render();
 }
 
-async function refreshAgent() {
-  const running = await invoke("agent_running");
-  if (running !== state.agentRunning) {
-    state.agentRunning = running;
-    render();
+async function setPaused(paused) {
+  transient.focus = paused ? "@page" : "pause";
+  try {
+    const sent = await invoke("pause_agent", { paused });
+    if (!sent || !(await waitForAgent(now => (now === "paused") === paused))) return fail("actionError");
+    solved();
+  } catch (error) {
+    return fail("actionError", error);
   }
+  announce(`Enye: ${statusText()}`);
+  render();
+}
+
+async function quitAgent() {
+  transient.focus = "@page";
+  try {
+    if (!(await invoke("quit_agent")) || !(await waitForAgent(now => now === "stopped"))) return fail("actionError");
+    solved();
+  } catch (error) {
+    return fail("actionError", error);
+  }
+  transient.unapplied = false;
+  announce(`Enye: ${statusText()}`);
+  render();
+}
+
+/** Closes the running copy and starts the one next to this window: after an update, or when a change did not reach it. */
+async function restartAgent() {
+  transient.focus = "@page";
+  try {
+    await invoke("quit_agent");
+    await waitForAgent(now => now === "stopped");
+  } catch {
+    // Starting says whether it worked.
+  }
+  transient.unapplied = false;
+  return startAgent();
+}
+
+/** "Not a game": this program is never held back as one again. */
+function allowProgram(program) {
+  transient.focus = "@page";
+  if (!isAllowed(program)) change({ allowedApps: [...state.config.allowedApps, program] }, true, { key: "allowedApps", text: t("allowedNow")(program) });
 }
 
 async function togglePicker() {
@@ -478,6 +848,7 @@ async function togglePicker() {
     transient.picker = transient.picker ? null : await invoke("running_apps");
     delete transient.notes.excludedApps;
     transient.focus = transient.picker?.length ? "pick-0" : "picker";
+    solved();
     render();
   } catch (error) {
     fail("actionError", error);
@@ -493,13 +864,17 @@ function pickApp(exe) {
     render();
   } else {
     tell("excludedApps", "");
-    change({ excludedApps: [...items, exe] });
+    addEntry("excludedApps", exe);
   }
 }
 
 async function openGuide() {
   try {
-    if (!(await invoke("open_guide"))) fail("actionError");
+    if (!(await invoke("open_guide"))) return fail("actionError");
+    if (transient.error) {
+      solved();
+      render();
+    }
   } catch (error) {
     fail("actionError", error);
   }
@@ -512,7 +887,12 @@ async function importPowerToys() {
   try {
     const result = await invoke("import_powertoys");
     state.config = result.config;
-    transient.undo = { key: "import", config: before };
+    state.stamp = result.stamp;
+    transient.unapplied = !result.applied;
+    // Undo goes back to what there was before the first import, however many times it is repeated.
+    if (JSON.stringify(result.config) !== before) {
+      transient.undo = { key: "import", config: transient.undo?.key === "import" ? transient.undo.config : before };
+    }
     transient.importMessage = t("importDone") + (result.skippedSets.length ? " " + t("importSkipped") + result.skippedSets.join(", ") + "." : "");
     invoke("set_window_theme", { theme: state.config.theme });
   } catch (error) {
@@ -522,6 +902,17 @@ async function importPowerToys() {
   render();
 }
 
+/** Minimising closes the window and leaves Enye in the notification area, unless something here still needs the user. */
+window.enyeMinimized = async () => {
+  const busy = saving || unsaved || transient.saveFailed || transient.undo || transient.importConfirm || state.configUnreadable || Object.keys(transient.drafts).length > 0;
+  if (busy) return;
+  try {
+    await invoke("close_to_tray");
+  } catch {
+    // The window stays minimised.
+  }
+};
+
 // ---- Rendering -------------------------------------------------------------
 
 /** Remembers which control has the keyboard, so a redraw does not throw the user back to the top. */
@@ -529,13 +920,21 @@ function focusMark() {
   const node = document.activeElement;
   const root = node?.closest("nav, main");
   if (!root || node === root) return null;
-  return { root: root.id, fid: node.dataset.fid, index: [...root.querySelectorAll(CONTROLS)].indexOf(node), text: node.type === "text" ? node.value : null };
+  const text = node.type === "text";
+  return {
+    root: root.id, fid: node.dataset.fid, index: [...root.querySelectorAll(CONTROLS)].indexOf(node),
+    text: text ? node.value : null, caret: text ? [node.selectionStart, node.selectionEnd] : null,
+  };
 }
 
 function restoreFocus(mark) {
   const { focus: wanted, text: kept } = transient;
   Object.assign(transient, { focus: null, text: null });
   if (!mark && !wanted) return;
+  const main = document.getElementById("page");
+  // The control that was used is gone (a notice with its button): the page takes the keyboard, not a neighbour
+  // that the next key would change by surprise.
+  if (wanted === "@page") return main.focus({ preventScroll: true });
   const root = document.getElementById(mark ? mark.root : "page");
   const controls = [...root.querySelectorAll(CONTROLS)];
   const fid = wanted || mark.fid;
@@ -545,42 +944,61 @@ function restoreFocus(mark) {
   if (!target && mark) target = controls.slice(mark.index).find(c => !c.disabled) || controls.findLast(c => !c.disabled);
   if (!target) return;
   // Text being typed survives the redraw; text that was just refused comes back selected, ready to be replaced.
-  const typed = mark && mark.fid === target.dataset.fid ? mark.text : null;
-  if (target.type === "text" && !target.value && (kept || typed)) target.value = kept || typed;
+  const same = mark && mark.fid === target.dataset.fid;
+  if (target.type === "text" && !target.value && (kept || (same && mark.text))) target.value = kept || mark.text;
   target.focus({ preventScroll: !wanted });
-  if (kept && target.type === "text") target.select();
+  if (target.type !== "text") return;
+  if (kept) target.select();
+  else if (same && mark.caret) target.setSelectionRange(...mark.caret);
 }
 
 function goTo(id) {
   page = id;
-  Object.assign(transient, { picker: null, importConfirm: false, importMessage: "", notes: {}, undo: null, error: "" });
+  // The undo of the last change stays until the next change: going to look at what was imported must not lose it.
+  Object.assign(transient, { picker: null, importConfirm: false, notes: {}, error: "" });
   render();
   document.getElementById("page").scrollTop = 0;
+  if (id === "about") pollAgent();
 }
 
 function render() {
+  if (openList) {
+    renderWhenListCloses = false;
+    closeList();
+  }
   const mark = focusMark();
   applyTheme();
   descriptions = 0;
   const nav = document.getElementById("nav");
   nav.setAttribute("aria-label", t("sections"));
-  const navItem = id => el("button", { class: "nav-item", "aria-current": id === page ? "page" : null, title: narrow.matches ? t(TITLES[id]) : null, onclick: () => goTo(id) },
+  const navItem = id => el("button", { class: "nav-item", "data-fid": "nav-" + id, "aria-current": id === page ? "page" : null, title: narrow.matches ? t(TITLES[id]) : null, onclick: () => goTo(id) },
     icon(id), el("span", null, t(TITLES[id])));
-  const status = state.agentRunning ? t("running") : t("stopped");
+  const status = statusText();
+  const dot = { running: " on", older: " on", paused: " paused" }[state.agent.state] || "";
   nav.replaceChildren(
     el("div", { class: "brand", title: narrow.matches ? `Enye: ${status}` : null },
       el("div", { class: "brand-mark", "aria-hidden": "true" }, "ñ"),
       el("div", { class: "brand-text" },
         el("div", { class: "brand-name" }, "Enye"),
-        el("div", { class: "brand-state" }, el("span", { class: "dot" + (state.agentRunning ? " on" : "") }), status))),
+        el("div", { class: "brand-state" }, el("span", { class: "dot" + dot }), status))),
     ...PAGES.slice(0, 5).map(navItem), el("div", { class: "nav-spacer" }), navItem("about"));
   const main = document.getElementById("page");
   const scroll = main.scrollTop;
-  main.replaceChildren(
-    el("h1", null, t(TITLES[page])),
-    transient.error && el("div", { class: "banner error", role: "alert" }, icon("error"), el("div", { class: "banner-text" }, transient.error),
-      el("button", { class: "icon-button", title: t("close"), "aria-label": t("close"), onclick: () => { transient.error = ""; render(); } }, icon("close"))),
-    ...pages[page]().flat(Infinity).filter(Boolean));
+  const closeError = () => { transient.error = ""; transient.focus = "@page"; render(); };
+  // Settings that could not be read are not shown as if they were the user's: nothing here may be saved over them.
+  const body = state.configUnreadable
+    ? [el("div", { class: "banner error", role: "alert" }, icon("error"), el("div", { class: "banner-text" }, t("configUnreadable")), action("reload", t("retry"), () => reloadConfig(null)))]
+    : [
+      transient.saveFailed && el("div", { class: "banner error", role: "alert" }, icon("error"),
+        el("div", { class: "banner-text" }, `${t("saveError")} (${transient.saveFailed})`), action("retry-save", t("retry"), () => { transient.focus = "@page"; save(); })),
+      transient.error && el("div", { class: "banner error", role: "alert" }, icon("error"), el("div", { class: "banner-text" }, transient.error),
+        el("button", { class: "icon-button", "data-fid": "close-error", title: t("close"), "aria-label": t("close"), onclick: closeError }, icon("close"))),
+      // The undo of a change made on another page stays within reach.
+      transient.undo && page !== { import: "about", custom: "characters" }[transient.undo.key] && !(LISTS.includes(transient.undo.key) && page === "games") &&
+        el("div", { class: "banner quiet" }, icon("info"), el("div", { class: "banner-text" }, transient.undo.text || t("importDone")), action("undo", t("undo"), undoLast)),
+      ...pages[page]().flat(Infinity).filter(Boolean),
+    ];
+  main.replaceChildren(el("h1", null, t(TITLES[page])), ...body.filter(Boolean));
   main.scrollTop = scroll;
   restoreFocus(mark);
 }
@@ -590,7 +1008,17 @@ async function boot() {
   invoke("set_window_theme", { theme: state.config.theme });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
   narrow.addEventListener("change", render);
-  window.addEventListener("focus", refreshAgent);
+  window.addEventListener("focus", () => { refresh(); pollAgent(); });
+  // The list is part of the page: it goes away with whatever moves the page under it.
+  window.addEventListener("blur", closeList);
+  window.addEventListener("resize", closeList);
+  document.getElementById("page").addEventListener("scroll", e => {
+    if (openList && e.target.scrollTop !== openList.scrolled) closeList();
+  });
+  document.addEventListener("mousedown", e => {
+    if (openList && !openList.layer.contains(e.target) && !openList.button.contains(e.target)) closeList();
+  }, true);
+  setInterval(() => pollAgent(), 1000);
   render();
 }
 
