@@ -106,8 +106,18 @@ jobs:
         run: |
           $env:ENYE_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'enye-diagnose'
           New-Item -ItemType Directory -Force $env:ENYE_CONFIG_DIR | Out-Null
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9444'
           $window = Start-Process -FilePath target\release\enye-settings.exe -PassThru
           Start-Sleep -Seconds 25
+          "-- debugging port"
+          "listening on 9444: $((Get-NetTCPConnection -State Listen -LocalPort 9444 -ErrorAction SilentlyContinue | ForEach-Object { "$($_.LocalAddress) pid $($_.OwningProcess)" }) -join ', ')"
+          try { "targets: $((Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:9444/json).Content -replace '\s+', ' ')" } catch { "targets: $($_.Exception.Message)" }
+          "-- how the browser was started"
+          Get-CimInstance Win32_Process -Filter "name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' } |
+            ForEach-Object { $_.CommandLine.Substring(0, [math]::Min(900, $_.CommandLine.Length)) }
+          "-- policies"
+          'HKLM:\SOFTWARE\Policies\Microsoft\Edge', 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2' | ForEach-Object {
+            if (Test-Path $_) { Get-ItemProperty $_ | Out-String } else { "$_ : none" } }
           $window.Refresh()
           "settings process: exited=$($window.HasExited) code=$(if ($window.HasExited) { $window.ExitCode })"
           "window title: '$($window.MainWindowTitle)' handle=$($window.MainWindowHandle)"

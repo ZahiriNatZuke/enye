@@ -4,11 +4,18 @@
 // (into that throwaway folder) and undoes the import.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
 const [exe, outDir] = process.argv.slice(2);
-const PORT = 9333;
+// A port that is free right now: a fixed one can be taken or reserved by the system.
+const PORT = await new Promise((resolve, reject) => {
+  const probe = net.createServer().once('error', reject).listen(0, '127.0.0.1', () => {
+    const { port } = probe.address();
+    probe.close(() => resolve(port));
+  });
+});
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'enye-ui-'));
 fs.mkdirSync(outDir, { recursive: true });
@@ -26,15 +33,17 @@ const timer = setTimeout(() => { console.log(results.join('\n')); console.log('F
 
 try {
   let ws;
+  let last = 'nothing tried';
   for (let i = 0; i < 150 && !ws; i++) {
     try {
       const targets = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
       const target = targets.find(t => t.type === 'page');
       if (target) ws = new WebSocket(target.webSocketDebuggerUrl);
-    } catch { /* not up yet */ }
+      else last = `the port answers but lists no page: ${JSON.stringify(targets.map(t => [t.type, t.url])).slice(0, 300)}`;
+    } catch (error) { last = `no answer on port ${PORT}: ${error.cause?.code || error.message}`; }
     if (!ws) await sleep(200);
   }
-  if (!ws) throw new Error(`the settings window did not open its debugging port in 30 s; the program is ${ended}${said ? '; it said: ' + said.trim() : ''}`);
+  if (!ws) throw new Error(`the settings window could not be driven after 30 s (${last}); the program is ${ended}${said ? '; it said: ' + said.trim() : ''}`);
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
   let id = 0;
   const pending = new Map();
