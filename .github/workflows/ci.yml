@@ -100,6 +100,26 @@ jobs:
           node scripts/ui-check.mjs target\release\enye-settings.exe (Join-Path $env:RUNNER_TEMP 'shots')
           if ($LASTEXITCODE -ne 0) { throw 'The window checks failed.' }
 
+      - name: Why the settings window did not open
+        if: failure()
+        shell: pwsh
+        run: |
+          $env:ENYE_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'enye-diagnose'
+          New-Item -ItemType Directory -Force $env:ENYE_CONFIG_DIR | Out-Null
+          $window = Start-Process -FilePath target\release\enye-settings.exe -PassThru
+          Start-Sleep -Seconds 25
+          $window.Refresh()
+          "settings process: exited=$($window.HasExited) code=$(if ($window.HasExited) { $window.ExitCode })"
+          "window title: '$($window.MainWindowTitle)' handle=$($window.MainWindowHandle)"
+          "browser processes: $((Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object).Count)"
+          Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Select-Object Id, StartTime, @{ n = 'MB'; e = { [math]::Round($_.WorkingSet64 / 1MB) } } | Format-Table | Out-String
+          "-- application errors of the last ten minutes"
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue |
+            Select-Object -First 8 | ForEach-Object { "$($_.ProviderName) $($_.Id): $(($_.Message -split "`n" | Select-Object -First 6) -join ' | ')" }
+          "-- display"
+          Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.Name) $($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)" }
+          if (-not $window.HasExited) { Stop-Process -Id $window.Id -Force }
+
       - name: Say so when the settings window could not be tried
         if: env.WEBVIEW2 != 'yes'
         shell: pwsh
