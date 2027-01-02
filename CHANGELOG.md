@@ -17,6 +17,7 @@ fixed or answered before this version.
   line you are typing, or below when there is no room. Programs with a system caret answer at once; browsers and the
   programs built on them are asked through accessibility from a second thread, so a key never waits for the answer.
   Where a program does not say where the cursor is (the Start search, for one), the bar opens at the fixed position.
+  The second thread is started when the option is turned on, so the first gesture does not pay for it.
 - **Enye without an icon** (General > "Icon next to the clock"). It keeps working in the background. Starting Enye
   again, from the Start menu or from its folder, opens the settings; the settings window has "Exit Enye" for that case.
 - **A Start menu entry**, added by `install.ps1`. It runs `enye.exe --open`: starts Enye if needed and shows the settings.

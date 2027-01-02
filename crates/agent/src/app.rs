@@ -650,6 +650,9 @@ impl App {
             self.usage.clear();
             self.usage_dirty = true;
         }
+        if cfg.at_caret {
+            caret::start();
+        }
         self.cfg = cfg;
     }
 }
@@ -1014,6 +1017,9 @@ pub fn init(resident: bool) -> Result<(), &'static str> {
             // Promised: with sorting by usage off nothing about the picks stays on disk, also when
             // it was turned off while Enye was not running.
             let _ = std::fs::remove_file(dir.join(USAGE_FILE));
+        }
+        if cfg.at_caret {
+            caret::start();
         }
         let usage = Usage::load_checked(&dir, true);
         let app = App {
