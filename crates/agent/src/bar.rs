@@ -471,6 +471,11 @@ fn caret_monitor(caret: Rect) -> Option<(RECT, u32)> {
     place::usable(caret, to_rect(whole)).then_some((work, dpi))
 }
 
+/// The caret is one the bar can be placed next to.
+pub fn believable(caret: Rect) -> bool {
+    caret_monitor(caret).is_some()
+}
+
 /// Moves the bar on screen next to a caret that was found after the bar was shown.
 pub fn move_to_caret(caret: Rect) {
     let again = BAR.with(|cell| {

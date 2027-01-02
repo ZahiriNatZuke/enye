@@ -118,6 +118,12 @@ jobs:
           node scripts/ui-check.mjs target\release\enye-settings.exe (Join-Path $env:RUNNER_TEMP 'shots')
           if ($LASTEXITCODE -ne 0) { throw 'The window checks failed.' }
 
+      # Needs the WebView2 runtime too, and a desktop: what the window does when it is minimised or opened twice.
+      - name: Settings window, minimising and opening it twice
+        if: env.WEBVIEW2 == 'yes'
+        shell: pwsh
+        run: pwsh -NoProfile -File scripts\window-check.ps1 -Folder target\release
+
       - name: Say so when the settings window could not be tried
         if: env.WEBVIEW2 != 'yes'
         shell: pwsh

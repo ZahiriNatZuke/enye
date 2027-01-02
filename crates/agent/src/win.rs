@@ -85,7 +85,6 @@ pub const SM_CXSMICON: i32 = 49;
 pub const ERROR_ALREADY_EXISTS: u32 = 183;
 pub const ERROR_ACCESS_DENIED: u32 = 5;
 pub const MSGFLT_ALLOW: u32 = 1;
-pub const ASFW_ANY: u32 = 0xFFFF_FFFF;
 pub const VK_PACKET: u32 = 0xE7;
 pub const MB_ICONERROR: u32 = 0x10;
 

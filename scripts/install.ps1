@@ -51,7 +51,8 @@ if (Test-Path $staged) { Remove-Item -Recurse -Force $staged }
 New-Item -ItemType Directory -Force $staged | Out-Null
 foreach ($name in $programs) { Copy-Item (Join-Path $source $name) $staged -Force }
 # A folder unzipped from a download carries the "came from the internet" mark, which makes Windows ask
-# before running a program; these were checked before installing, so the copies do not carry it.
+# before running a program. The installed copies do not carry it. This script checks nothing about the
+# programs: verify the download first, as the guide says.
 Get-ChildItem $staged -File | Unblock-File
 
 $wasRunning = [bool](Get-Installed | Where-Object { $_.ProcessName -eq 'enye' })

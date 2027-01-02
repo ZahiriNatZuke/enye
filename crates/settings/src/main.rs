@@ -383,12 +383,9 @@ fn set_window_theme(window: tauri::WebviewWindow, theme: String) {
 fn main() {
     // One window per configuration: two would overwrite each other's changes. The second one
     // brings the first to the front and ends.
-    let folder = config::config_dir().display().to_string().to_lowercase();
-    let tag = folder.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
-    });
+    let tag = sys::settings_tag(&config::config_dir());
     if !sys::single_instance(&format!("Local\\EnyeSettings-{tag:016x}")) {
-        sys::show_settings_window();
+        sys::show_settings_window(tag);
         return;
     }
     tauri::Builder::default()
@@ -417,7 +414,7 @@ fn main() {
                 }
             }
         })
-        .setup(|app| {
+        .setup(move |app| {
             // The window is created here, not from the configuration file, so that in portable mode
             // the browser engine keeps its own files next to the program too.
             let window = app.config().app.windows.first().ok_or("no window is configured")?;
@@ -425,7 +422,11 @@ fn main() {
             if config::is_portable() {
                 builder = builder.data_directory(config::config_dir().join(WEBVIEW_FOLDER));
             }
-            builder.build()?;
+            let built = builder.build()?;
+            // Says which settings this window edits, for whoever wants to bring it to the front.
+            if let Ok(hwnd) = built.hwnd() {
+                sys::mark_settings_window(hwnd.0 as isize, tag);
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

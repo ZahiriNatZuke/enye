@@ -5,6 +5,52 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+What two more reviews found once 0.2.0 was out: one of the result against what was asked for, one of security.
+
+### Security
+
+- **Enye no longer runs as administrator.** Started with "Run as administrator", it says why and ends. Its programs
+  and its settings live in folders that any program of the user can write to, so an elevated Enye would start whatever
+  was put in place of its settings window, and write wherever its settings folder was pointed, with rights that
+  program did not have. 0.2.0 also let programs without those rights send it commands, which made that reachable
+  without the user doing anything; that opening is closed. On a computer with the elevation prompt turned off nothing
+  changes. Enye still does not work inside windows that run as administrator, as before.
+- A forged internal message could make Enye read a made-up address and end. The message carries nothing now.
+- Many requests to reload the settings in a row start one read, not one thread each.
+- Starting Enye again gives the right to come to the front to the copy that runs, not to every program.
+- A settings or counters file of an absurd size is refused before it is read, and a program name shown in the window
+  loses the marks that change the direction of text.
+
+### Changed
+
+- **The two entries of the first page lead to their page.** "Just hold the letter" says the activation key in use and
+  links to Activation; "Sort by usage" links to Bar.
+- **Tab closes a drop-down list without choosing.** In 0.2.0 it took the highlighted choice, so looking at the list
+  and moving on changed the setting.
+- In a drop-down list, the choice the keyboard is on has a ring: its fill alone was the same as the chosen one's.
+- A remark about what was just typed (too long, already in the list, a folder that is not there) carries a warning
+  icon and marks the field, instead of reading as a hint.
+- The first page says "the last time, Enye did not respond in ..." instead of "held back".
+
+### Fixed
+
+- The first page kept saying why Enye had not listened in a program after that reason was gone (the program taken
+  off the excluded list, game mode turned off).
+- With "just hold the letter", a bar refused in exclusive full screen was not counted in the diagnostics.
+- A program whose system text cursor cannot be believed (no height, off the screen) was never asked through
+  accessibility, so the bar stayed at its fixed position there.
+- Every five seconds Enye asked the notification area to refresh an icon that was already there.
+- Opening the settings from Enye waited for a settings window that did not answer.
+- With an installed Enye and a portable one, each with its settings window open, opening the settings of one could
+  bring the window of the other to the front.
+- In a contrast theme, a switch that was on inside a group turned off looked like one that could be used.
+- A frame showed along the side bar after some changes of page.
+
+### Checks
+
+- What the window does when it is minimised or opened twice is checked in CI on both Windows images
+  (`scripts/window-check.ps1`); in 0.2.0 that was a script outside the repository.
+
 ## [0.2.0] - 2027-01-02
 
 The first feedback from people using Enye, and a blind review of everything it does: three reviewers read the code

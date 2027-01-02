@@ -122,7 +122,7 @@ impl Default for Config {
 
 /// Direction marks and overrides: invisible, they come along when a path is copied from a
 /// Properties dialog, and they can make a file name read as a different one on screen.
-fn is_direction_control(c: char) -> bool {
+pub(crate) fn is_direction_control(c: char) -> bool {
     matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
@@ -297,6 +297,10 @@ pub(crate) fn read_text(path: &Path, max_bytes: u64) -> io::Result<String> {
     for attempt in 0..4 {
         if attempt > 0 {
             std::thread::sleep(std::time::Duration::from_millis(40));
+        }
+        // The size is asked before reading: a huge file put there by someone else is never loaded.
+        if fs::metadata(path).is_ok_and(|meta| meta.len() > max_bytes) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "file too big"));
         }
         match fs::read(path) {
             Ok(bytes) if bytes.len() as u64 > max_bytes => return Err(io::Error::new(io::ErrorKind::InvalidData, "file too big")),

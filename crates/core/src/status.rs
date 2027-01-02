@@ -79,7 +79,11 @@ pub enum Agent {
 
 /// Only what can be shown and cannot break the format.
 fn clean_program(name: &str) -> String {
-    name.chars().filter(|c| !c.is_control() && *c != '|').take(MAX_PROGRAM).collect()
+    // Without the marks that change the direction of text: a name must read as what it is.
+    name.chars()
+        .filter(|c| !c.is_control() && *c != '|' && !crate::config::is_direction_control(*c))
+        .take(MAX_PROGRAM)
+        .collect()
 }
 
 impl Status {

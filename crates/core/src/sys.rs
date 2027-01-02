@@ -39,6 +39,8 @@ extern "system" {
     fn RegGetValueW(key: Handle, sub: *const u16, value: *const u16, flags: u32, kind: *mut u32, data: *mut c_void, len: *mut u32) -> i32;
     fn RegSetKeyValueW(key: Handle, sub: *const u16, value: *const u16, kind: u32, data: *const c_void, len: u32) -> i32;
     fn RegDeleteKeyValueW(key: Handle, sub: *const u16, value: *const u16) -> i32;
+    fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> i32;
+    fn GetTokenInformation(token: Handle, class: u32, info: *mut c_void, len: u32, needed: *mut u32) -> i32;
 }
 
 #[link(name = "user32")]
@@ -51,7 +53,9 @@ extern "system" {
     fn GetWindowTextW(hwnd: Handle, text: *mut u16, max: i32) -> i32;
     fn FindWindowExW(parent: Handle, after: Handle, class: *const u16, title: *const u16) -> Handle;
     fn IsIconic(hwnd: Handle) -> i32;
-    fn ShowWindow(hwnd: Handle, command: i32) -> i32;
+    fn ShowWindowAsync(hwnd: Handle, command: i32) -> i32;
+    fn SetPropW(hwnd: Handle, name: *const u16, value: Handle) -> i32;
+    fn GetPropW(hwnd: Handle, name: *const u16) -> Handle;
     fn SetForegroundWindow(hwnd: Handle) -> i32;
     fn GetKeyboardLayout(thread: u32) -> Handle;
     fn MapVirtualKeyExW(code: u32, kind: u32, layout: Handle) -> u32;
@@ -71,6 +75,7 @@ extern "system" {
     fn GetUserDefaultUILanguage() -> u16;
     fn GetDriveTypeW(root: *const u16) -> u32;
     fn CreateMutexW(attributes: *const c_void, owner: i32, name: *const u16) -> Handle;
+    fn GetCurrentProcess() -> Handle;
     fn GetLastError() -> u32;
 }
 
@@ -280,21 +285,91 @@ pub struct RunningApp {
 const SETTINGS_WINDOW_CLASS: &str = "Tauri Window";
 pub const SETTINGS_WINDOW_TITLE: &str = "Enye";
 
-/// Brings the settings window to the front if it is open. Returns whether there was one.
-pub fn show_settings_window() -> bool {
+/// Name of the mark a settings window carries: which settings folder it edits.
+const SETTINGS_WINDOW_MARK: &str = "EnyeSettingsFolder";
+
+/// A number that stands for a settings folder: the same folder always gives the same one.
+pub fn settings_tag(dir: &std::path::Path) -> u64 {
+    let folder = dir.display().to_string().to_lowercase();
+    folder.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+/// The mark for a folder, as a window can carry it: never zero, which means "no mark".
+fn settings_mark(tag: u64) -> Handle {
+    ((tag as u32) | 1) as Handle
+}
+
+/// Marks a settings window with the settings folder it edits, so that an installed Enye and a
+/// portable one, each with its window open, bring their own to the front and not the other's.
+pub fn mark_settings_window(hwnd: isize, tag: u64) {
+    // SAFETY: a window of this process and a NUL-terminated name.
+    unsafe { SetPropW(hwnd, wide(SETTINGS_WINDOW_MARK).as_ptr(), settings_mark(tag)) };
+}
+
+/// Brings the settings window of that settings folder to the front if it is open. Returns whether
+/// there was one.
+pub fn show_settings_window(tag: u64) -> bool {
     const SW_RESTORE: i32 = 9;
+    let (class, title, mark) = (wide(SETTINGS_WINDOW_CLASS), wide(SETTINGS_WINDOW_TITLE), wide(SETTINGS_WINDOW_MARK));
     // SAFETY: window lookup and activation with NUL-terminated strings.
     unsafe {
-        let open = FindWindowW(wide(SETTINGS_WINDOW_CLASS).as_ptr(), wide(SETTINGS_WINDOW_TITLE).as_ptr());
-        if open == 0 {
+        let mut open = 0;
+        // No more windows than a desktop can hold with that name: the loop ends on its own, the limit is a belt.
+        for _ in 0..64 {
+            open = FindWindowExW(0, open, class.as_ptr(), title.as_ptr());
+            if open == 0 || GetPropW(open, mark.as_ptr()) == settings_mark(tag) {
+                break;
+            }
+        }
+        if open == 0 || GetPropW(open, mark.as_ptr()) != settings_mark(tag) {
             return false;
         }
         if IsIconic(open) != 0 {
-            ShowWindow(open, SW_RESTORE);
+            // Asked, not waited for: a settings window that does not answer must not hold the caller,
+            // which can be the thread every key goes through.
+            ShowWindowAsync(open, SW_RESTORE);
         }
         SetForegroundWindow(open);
         true
     }
+}
+
+/// This process got administrator rights through the elevation prompt ("Run as administrator").
+/// False for a normal process and for an administrator on a computer with that prompt turned off.
+///
+/// Enye does not run like that: its programs and its settings live in folders any program of the
+/// user can write to, so an elevated Enye would start whatever was put there, and write wherever
+/// those folders were pointed, with rights that program does not have.
+pub fn elevated_by_prompt() -> bool {
+    const TOKEN_QUERY: u32 = 0x0008;
+    const TOKEN_ELEVATION_TYPE: u32 = 18;
+    const ELEVATION_TYPE_FULL: u32 = 2;
+    let mut token: Handle = 0;
+    let (mut kind, mut needed) = (0u32, 0u32);
+    // SAFETY: the token handle is closed; the out value is 4 bytes and its size is passed.
+    unsafe {
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return false;
+        }
+        let ok = GetTokenInformation(token, TOKEN_ELEVATION_TYPE, (&mut kind as *mut u32).cast(), 4, &mut needed);
+        CloseHandle(token);
+        ok != 0 && kind == ELEVATION_TYPE_FULL
+    }
+}
+
+/// Process id of the running agent, or 0.
+pub fn agent_pid() -> u32 {
+    let mut pid = 0u32;
+    // SAFETY: the class name is NUL-terminated; a window that is not there leaves `pid` at 0.
+    unsafe {
+        let hwnd = FindWindowW(wide(AGENT_WINDOW_CLASS).as_ptr(), std::ptr::null());
+        if hwnd != 0 {
+            GetWindowThreadProcessId(hwnd, &mut pid);
+        }
+    }
+    pid
 }
 
 /// Takes a name only one process of this session can hold. False if another one has it already.

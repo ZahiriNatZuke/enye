@@ -34,7 +34,7 @@ const MSG_TRAY: u32 = WM_APP + 2;
 /// Posted by this process to itself, to do outside the keyboard hook what must not run inside it.
 const MSG_PUBLISH: u32 = WM_APP + 3;
 const MSG_REHOOK: u32 = WM_APP + 4;
-/// A configuration read on another thread is ready; `lparam` owns it.
+/// A configuration read on another thread is ready, in `RELOADED`.
 const MSG_RELOADED: u32 = WM_APP + 5;
 /// The caret of a gesture was found by the second thread; `wparam` is the number of the gesture.
 const MSG_CARET: u32 = WM_APP + 6;
@@ -60,8 +60,13 @@ static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 static TRAY_ICON: AtomicIsize = AtomicIsize::new(0);
 /// The icon is in the notification area right now.
 static TRAY_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// When the hook last saw a key, by the system's tick count.
-static LAST_KEY_TICK: AtomicU32 = AtomicU32::new(0);
+/// A configuration read on another thread, waiting for the window procedure to take it. The
+/// message that announces it carries nothing: a pointer in a message could be forged by any
+/// program of the same user.
+static RELOADED: std::sync::Mutex<Option<(Config, config::LoadStatus)>> = std::sync::Mutex::new(None);
+/// A read is on its way; a request that arrives meanwhile is done once, after it.
+static RELOADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static RELOAD_AGAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Skips the system caret, so the self-test can exercise the accessibility path on a plain text box.
 static ACCESSIBLE_CARET_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -290,9 +295,12 @@ fn run_actions(actions: Vec<Action>) {
                 if let Some((look, follow)) = look {
                     // The system caret is known at once. Where there is none, the bar opens at its
                     // fixed place and the second thread is asked: the gesture never waits for it.
+                    // A system caret that cannot be believed (no height, off the screen) is as good
+                    // as none: the program may draw its own, and accessibility is asked.
                     let caret = follow
                         .filter(|_| !ACCESSIBLE_CARET_ONLY.load(Ordering::Relaxed))
-                        .and_then(|(front, _)| caret::system(front));
+                        .and_then(|(front, _)| caret::system(front))
+                        .filter(|caret| bar::believable(*caret));
                     let found = caret.is_some();
                     // Naming the program in front opens its process: fine here, this is not the hook.
                     let front = with_app(|app| app.gesture_window).unwrap_or(0);
@@ -383,6 +391,7 @@ fn handle_key(info: &KBDLLHOOKSTRUCT, down: bool) -> bool {
             }
             if app.fullscreen {
                 app.machine.reset();
+                app.counts.fullscreen = app.counts.fullscreen.saturating_add(1);
                 app.refused_window = front;
                 return None;
             }
@@ -419,7 +428,6 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: usize, lparam: isize) -> 
             let down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
             let up = message == WM_KEYUP || message == WM_SYSKEYUP;
             if down || up {
-                LAST_KEY_TICK.store(now() as u32, Ordering::Relaxed);
                 let waited = u64::from((now() as u32).wrapping_sub(info.time));
                 // A stamp from another clock gives nonsense; a real wait is never this long.
                 if waited < 60_000 {
@@ -600,9 +608,10 @@ fn on_foreground(window: HWND) {
     sync_hook();
 }
 
-/// Every few seconds, and only if the user did something since the last time: look again at the
-/// program in front (a change of window can go unannounced) and put the hook back if no key
-/// reached it since (Windows removes a hook without telling its owner).
+/// Every few seconds, and only if the user did something since the last time (a key, the mouse):
+/// look again at the program in front, because a change of window can go unannounced, and put the
+/// hook back, because Windows removes a hook without telling its owner. With nobody at the
+/// computer it does nothing.
 fn watchdog() {
     let mut info = LASTINPUTINFO {
         cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
@@ -629,7 +638,12 @@ fn watchdog() {
     if unread {
         reload();
     }
-    tray_sync();
+    // Only to add an icon that could not be added before: an icon that is there is left alone, so
+    // that nothing is asked of the notification area every few seconds.
+    let icon_missing = tray_enabled() && with_app(|app| app.cfg.tray_icon) == Some(true) && !TRAY_SHOWN.load(Ordering::Relaxed);
+    if icon_missing {
+        tray_sync();
+    }
     if active {
         // SAFETY: plain query.
         on_foreground(unsafe { GetForegroundWindow() });
@@ -653,6 +667,8 @@ impl App {
         if cfg.at_caret {
             caret::start();
         }
+        // What was said about the last program Enye held back in came from the old lists.
+        self.last_held = None;
         self.cfg = cfg;
     }
 }
@@ -687,17 +703,23 @@ fn reload() {
     let Some(dir) = with_app(|app| app.dir.clone()) else {
         return;
     };
+    if RELOADING.swap(true, Ordering::Relaxed) {
+        // One read at a time, however many requests arrive: the newest state is read once more after it.
+        RELOAD_AGAIN.store(true, Ordering::Relaxed);
+        return;
+    }
     let hwnd = MAIN_HWND.load(Ordering::Relaxed);
-    std::thread::spawn(move || {
-        let loaded = Box::into_raw(Box::new(config::load(&dir)));
-        // SAFETY: the box is handed to the window procedure, which takes it back exactly once; if
-        // the message cannot be posted it is taken back here.
-        unsafe {
-            if PostMessageW(hwnd, MSG_RELOADED, 0, loaded as isize) == 0 {
-                drop(Box::from_raw(loaded));
-            }
+    let spawned = std::thread::Builder::new().spawn(move || {
+        let loaded = config::load(&dir);
+        if let Ok(mut slot) = RELOADED.lock() {
+            *slot = Some(loaded);
         }
+        // SAFETY: a message to the agent's own window.
+        unsafe { PostMessageW(hwnd, MSG_RELOADED, 0, 0) };
     });
+    if spawned.is_err() {
+        RELOADING.store(false, Ordering::Relaxed);
+    }
 }
 
 fn reloaded(loaded: (Config, config::LoadStatus)) {
@@ -805,7 +827,8 @@ fn tray_remove() {
 
 fn open_settings() {
     let es = with_app(|app| spanish(&app.cfg)).unwrap_or(false);
-    if sys::show_settings_window() {
+    let tag = with_app(|app| sys::settings_tag(&app.dir)).unwrap_or(0);
+    if sys::show_settings_window(tag) {
         return;
     }
     let exe = std::env::current_exe()
@@ -899,10 +922,16 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: usize, lparam: i
         WM_TIMER if wparam == TIMER_ID => on_timer(),
         MSG_RELOAD => reload(),
         MSG_RELOADED => {
-            // SAFETY: `lparam` is the box made by `reload`, handed over once. A message with this
-            // number from another program is refused by Windows (it is not in the allowed list).
-            let loaded = unsafe { Box::from_raw(lparam as *mut (Config, config::LoadStatus)) };
-            reloaded(*loaded);
+            // Anybody can post this number; it only means "look in the slot", which is empty unless
+            // this process filled it.
+            let loaded = RELOADED.lock().ok().and_then(|mut slot| slot.take());
+            if let Some(loaded) = loaded {
+                RELOADING.store(false, Ordering::Relaxed);
+                reloaded(loaded);
+                if RELOAD_AGAIN.swap(false, Ordering::Relaxed) {
+                    reload();
+                }
+            }
         }
         MSG_COMMAND => match wparam {
             CMD_PAUSE => set_paused(true),
@@ -1005,11 +1034,6 @@ pub fn init(resident: bool) -> Result<(), &'static str> {
             return Err("could not create the windows");
         }
         MAIN_HWND.store(hwnd, Ordering::Relaxed);
-        // If this copy runs as administrator, Windows would drop what the settings window (which
-        // does not) posts to it, and a saved change would never be applied. Let those through.
-        for message in [MSG_RELOAD, MSG_COMMAND, WM_CLOSE] {
-            ChangeWindowMessageFilterEx(hwnd, message, MSGFLT_ALLOW, std::ptr::null_mut());
-        }
 
         let dir = config::config_dir();
         let (cfg, status) = config::load(&dir);
@@ -1091,12 +1115,24 @@ pub fn quit() {
 /// Runs the resident copy. `open` also shows the settings window: it is how the shortcut in the
 /// Start menu starts Enye, so that the user sees something happen.
 pub fn run(open: bool) -> i32 {
+    if !sys::agent_running() && sys::elevated_by_prompt() {
+        // Enye is never run as administrator: see `sys::elevated_by_prompt`. Saying so beats
+        // running with rights that every program able to write to its folders could borrow.
+        let text = if sys::ui_language_is_spanish() {
+            "Enye no se ejecuta como administrador.\n\nÁbrelo de la forma normal, sin «Ejecutar como administrador». No necesita esos permisos, y con ellos cualquier programa que pueda escribir en su carpeta los tendría también."
+        } else {
+            "Enye does not run as administrator.\n\nOpen it the normal way, without \"Run as administrator\". It does not need those rights, and with them any program able to write to its folder would have them too."
+        };
+        // SAFETY: NUL-terminated strings.
+        unsafe { MessageBoxW(0, wide(text).as_ptr(), wide("Enye").as_ptr(), MB_ICONERROR) };
+        return 1;
+    }
     if init(true).is_err() {
         // Enye is already running: starting it again is how the settings are opened, above all
         // when the icon is hidden. The copy that runs opens them, so a second copy from another
         // folder never edits a configuration that is not the one in use.
         // SAFETY: plain call; it lets the running copy bring its window to the front.
-        unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+        unsafe { AllowSetForegroundWindow(sys::agent_pid()) };
         sys::agent_command(CMD_OPEN_SETTINGS);
         return 0;
     }
