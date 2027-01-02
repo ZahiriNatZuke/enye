@@ -241,9 +241,9 @@ fn worker() {
 }
 
 /// The caret through UI Automation. Programs built on a browser (WhatsApp) only start to answer after
-/// they are asked for the first time, so a question without an answer is made again twice.
+/// they are asked for the first time, so a question without an answer is made again a few times.
 fn newer_caret(automation: &uia::Automation, active: HWND) -> Option<Rect> {
-    for wait in [0, 120, 300] {
+    for wait in [0, 120, 300, 600] {
         std::thread::sleep(std::time::Duration::from_millis(wait));
         // Nobody waits any more for a question that a newer one replaced.
         if PENDING.lock().map_or(true, |pending| pending.is_some()) {

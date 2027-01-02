@@ -60,7 +60,7 @@ $script:failed = $false
 function Test-Gesture([string]$name, [int]$process, [switch]$Panel) {
   if ([Desk]::FrontProcess() -ne $process) { Save-Screen "$name-no-front"; "FAIL  ${name}: the program is not in front"; $script:failed = $true; return }
   [Desk]::Tap(0x41); Start-Sleep -Milliseconds 400
-  [Desk]::Key(0x4E, $true); Start-Sleep -Milliseconds 90; [Desk]::Key(0x20, $true); Start-Sleep -Milliseconds 1500
+  [Desk]::Key(0x4E, $true); Start-Sleep -Milliseconds 90; [Desk]::Key(0x20, $true); Start-Sleep -Milliseconds 2600
   $bar = [Desk]::Bar(); $b = New-Object Desk+RECT; $shown = [Desk]::IsWindowVisible($bar); [void][Desk]::GetWindowRect($bar, [ref]$b)
   $w = New-Object Desk+RECT; [void][Desk]::GetWindowRect([Desk]::GetForegroundWindow(), [ref]$w)
   Save-Screen $name
@@ -97,12 +97,12 @@ try {
     $window.Quit()
   }
   Test-Program 'webview' {
-    $settings = Start-Process "$Folder\enye-settings.exe" -PassThru
+    $script:settings = Start-Process "$Folder\enye-settings.exe" -PassThru
     Start-Sleep -Seconds 6; $settings.Refresh()
     if ($settings.HasExited -or $settings.MainWindowHandle -eq 0) { 'SKIP  webview: no WebView2 window here'; return }
     [void][Desk]::Front($settings.MainWindowHandle)
     $root = $UIA::FromHandle($settings.MainWindowHandle)
-    for ($i = 0; $i -lt 15 -and -not $page; $i++) { $page = Find-Elements $root 'Button' | Where-Object { $_.Current.Name -match '^Characters' } | Select-Object -First 1; Start-Sleep -Milliseconds 400 }
+    for ($i = 0; $i -lt 40 -and -not $page; $i++) { $page = Find-Elements $root 'Button' | Where-Object { $_.Current.Name -match '^Characters' } | Select-Object -First 1; Start-Sleep -Milliseconds 400 }
     Invoke-Element $page; Start-Sleep -Milliseconds 800
     (Find-Elements $root 'Edit' | Where-Object { $_.Current.IsEnabled } | Select-Object -Last 1).SetFocus(); Start-Sleep -Milliseconds 500
     Test-Gesture 'webview' $settings.Id
@@ -116,6 +116,7 @@ try {
     [Desk]::Tap(0x1B); [Desk]::Tap(0x1B)
   }
 } finally {
+  if ($settings -and -not $settings.HasExited) { Stop-Process -Id $settings.Id }
   & "$Folder\enye.exe" --quit; Start-Sleep -Milliseconds 500
   if (-not $enye.HasExited) { Stop-Process -Id $enye.Id }
   Remove-Item Env:ENYE_CONFIG_DIR
