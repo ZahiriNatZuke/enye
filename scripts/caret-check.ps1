@@ -1,10 +1,10 @@
 # Does the gesture in programs that only tell their caret through UI Automation, and checks that the bar opens next
 # to the field where the letter was typed. For a throwaway desktop (CI): it takes the keyboard and starts its own Enye.
 #
-#   pwsh -NoProfile -File scripts\caret-check.ps1 -Folder target\release -Out <folder for the screenshots> [-Telegram <exe>]
+#   pwsh -NoProfile -File scripts\caret-check.ps1 -Folder target\release -Out <folder for the screenshots>
 #
 # Exit code: 0 all pass, 1 a check fails. A program that this Windows does not have is skipped, and it says so.
-param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Out, [string]$Telegram)
+param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Out)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 Add-Type -TypeDefinition @'
@@ -17,7 +17,12 @@ public static class Desk {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string title);
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+  // Called from here because PowerShell turns a null title into an empty one, which matches nothing.
+  public static IntPtr Bar() { return FindWindowW("EnyeBar", null); }
+  public static int Width() { return GetSystemMetrics(0); }
+  public static int Height() { return GetSystemMetrics(1); }
   [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
   public static void Key(byte vk, bool down) { keybd_event(vk, 0, down ? 0u : 2u, UIntPtr.Zero); }
   public static void Tap(byte vk) { Key(vk, true); Thread.Sleep(30); Key(vk, false); Thread.Sleep(60); }
@@ -36,7 +41,6 @@ $env:ENYE_CONFIG_DIR = $work
 '{"trigger":"space","inputDelayMs":150,"sets":["es"],"gameMode":false,"atCaret":true,"position":"bottom-right","language":"en"}' | Set-Content "$work\config.json"
 
 $UIA = [System.Windows.Automation.AutomationElement]
-$any = [System.Windows.Automation.Condition]::TrueCondition
 function Find-Elements($root, [string]$type) {
   $kind = [System.Windows.Automation.ControlType]::$type
   $root.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, $kind)))
@@ -46,9 +50,8 @@ function Invoke-Element($element) {
   if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $pattern.Invoke() } else { $element.SetFocus(); [Desk]::Tap(0x0D) }
 }
 function Save-Screen([string]$name) {
-  $screen = New-Object Desk+RECT; [void][Desk]::GetWindowRect([Desk]::FindWindowW('Progman', $null), [ref]$screen)
-  $image = New-Object Drawing.Bitmap ($screen.right - $screen.left), ($screen.bottom - $screen.top)
-  [Drawing.Graphics]::FromImage($image).CopyFromScreen($screen.left, $screen.top, 0, 0, $image.Size)
+  $image = New-Object Drawing.Bitmap ([Desk]::Width()), ([Desk]::Height())
+  [Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
   $image.Save((Join-Path $Out "$name.png"))
 }
 $script:failed = $false
@@ -58,7 +61,7 @@ function Test-Gesture([string]$name, [int]$process, [switch]$Panel) {
   if ([Desk]::FrontProcess() -ne $process) { Save-Screen "$name-no-front"; "FAIL  ${name}: the program is not in front"; $script:failed = $true; return }
   [Desk]::Tap(0x41); Start-Sleep -Milliseconds 400
   [Desk]::Key(0x4E, $true); Start-Sleep -Milliseconds 90; [Desk]::Key(0x20, $true); Start-Sleep -Milliseconds 1500
-  $bar = [Desk]::FindWindowW('EnyeBar', $null); $b = New-Object Desk+RECT; $shown = [Desk]::IsWindowVisible($bar); [void][Desk]::GetWindowRect($bar, [ref]$b)
+  $bar = [Desk]::Bar(); $b = New-Object Desk+RECT; $shown = [Desk]::IsWindowVisible($bar); [void][Desk]::GetWindowRect($bar, [ref]$b)
   $w = New-Object Desk+RECT; [void][Desk]::GetWindowRect([Desk]::GetForegroundWindow(), [ref]$w)
   Save-Screen $name
   $f = $UIA::FocusedElement.Current.BoundingRectangle
@@ -103,23 +106,6 @@ try {
     (Find-Elements $root 'Edit' | Select-Object -First 1).SetFocus(); Start-Sleep -Milliseconds 500
     Test-Gesture 'webview' $settings.Id
     Stop-Process -Id $settings.Id
-  }
-  if ($Telegram) {
-    Test-Program 'telegram' {
-      $program = Start-Process $Telegram -ArgumentList '-many', '-workdir', "$work\telegram\" -PassThru
-      Start-Sleep -Seconds 8; $program.Refresh()
-      [void][Desk]::Front($program.MainWindowHandle)
-      # No account: the welcome page, then the log-in by code, then the phone page, whose country list has a search field.
-      $root = $UIA::FromHandle($program.MainWindowHandle)
-      for ($i = 0; $i -lt 5; $i++) {
-        $country = $root.FindAll('Descendants', $any) | Where-Object { $_.Current.ClassName -match 'CountryInput' } | Select-Object -First 1
-        if ($country) { break }
-        [Desk]::Tap(0x0D); Start-Sleep -Seconds 2
-      }
-      Invoke-Element $country; Start-Sleep -Seconds 1
-      Test-Gesture 'telegram' $program.Id
-      Stop-Process -Id $program.Id
-    }
   }
   Test-Program 'search' {
     [Desk]::Chord(0x5B, 0x53); Start-Sleep -Seconds 4

@@ -96,10 +96,7 @@ jobs:
       - name: The bar next to the cursor in File Explorer, a WebView2 window and the search of Windows
         shell: pwsh
         run: |
-          # TEMPORARY: a Telegram without an account, for this branch only.
-          Invoke-WebRequest https://telegram.org/dl/desktop/win64_portable -OutFile "$env:RUNNER_TEMP\tg.zip"
-          Expand-Archive "$env:RUNNER_TEMP\tg.zip" "$env:RUNNER_TEMP\tg"
-          pwsh -NoProfile -File scripts\caret-check.ps1 -Folder target\release -Out "$env:RUNNER_TEMP\caret" -Telegram "$env:RUNNER_TEMP\tg\Telegram\Telegram.exe"
+          pwsh -NoProfile -File scripts\caret-check.ps1 -Folder target\release -Out "$env:RUNNER_TEMP\caret"
           if ($LASTEXITCODE -ne 0) { throw 'The bar is not next to the cursor somewhere.' }
 
       - name: Keep the screenshots of the bar
