@@ -14,8 +14,12 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'enye-ui-'));
 fs.mkdirSync(outDir, { recursive: true });
 const child = spawn(exe, [], {
   env: { ...process.env, ENYE_CONFIG_DIR: dir, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
-  stdio: 'ignore',
+  stdio: ['ignore', 'ignore', 'pipe'],
 });
+let said = '';
+let ended = 'still running';
+child.stderr.on('data', chunk => { said = (said + chunk).slice(-600); });
+child.on('exit', (code, signal) => { ended = `exited with code ${code}${signal ? ', signal ' + signal : ''}`; });
 const results = [];
 const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ': ' + detail : ''}`);
 const timer = setTimeout(() => { console.log(results.join('\n')); console.log('FAIL  timed out'); child.kill(); process.exit(3); }, 150000);
@@ -30,7 +34,7 @@ try {
     } catch { /* not up yet */ }
     if (!ws) await sleep(200);
   }
-  if (!ws) throw new Error('the settings window did not open its debugging port in 30 s (is the WebView2 runtime installed?)');
+  if (!ws) throw new Error(`the settings window did not open its debugging port in 30 s; the program is ${ended}${said ? '; it said: ' + said.trim() : ''}`);
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
   let id = 0;
   const pending = new Map();
