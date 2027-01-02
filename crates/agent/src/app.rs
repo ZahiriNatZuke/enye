@@ -108,6 +108,8 @@ struct App {
     keys: Vec<u32>,
     usage: Usage,
     usage_dirty: bool,
+    /// The counters are on disk but could not be read: nothing is written over them until they are.
+    usage_unread: bool,
     usage_writer: Option<std::thread::JoinHandle<()>>,
     fullscreen: bool,
     fullscreen_at: u64,
@@ -608,6 +610,14 @@ fn watchdog() {
     let (active, unread) = with_app(|app| {
         let active = info.dwTime != app.input_seen;
         app.input_seen = info.dwTime;
+        if app.usage_unread {
+            // One quick look, only while the counters on disk are still to be read.
+            if let Some(usage) = Usage::load_checked(&app.dir, false) {
+                app.usage = usage;
+                app.usage_unread = false;
+                app.usage_dirty = false;
+            }
+        }
         (active, app.config_unread)
     })
     .unwrap_or((false, false));
@@ -646,7 +656,7 @@ fn save_usage() {
     with_app(|app| {
         // SAFETY: timer on our own window.
         unsafe { KillTimer(hwnd, USAGE_TIMER_ID) };
-        if !app.usage_dirty {
+        if !app.usage_dirty || app.usage_unread {
             return;
         }
         if app.usage_writer.as_ref().is_some_and(|writer| !writer.is_finished()) {
@@ -1000,11 +1010,13 @@ pub fn init(resident: bool) -> Result<(), &'static str> {
             // it was turned off while Enye was not running.
             let _ = std::fs::remove_file(dir.join(USAGE_FILE));
         }
+        let usage = Usage::load_checked(&dir, true);
         let app = App {
             hook: 0,
             event_hook: 0,
             keys: tables::active_keys(&cfg),
-            usage: Usage::load(&dir),
+            usage_unread: usage.is_none(),
+            usage: usage.unwrap_or_default(),
             usage_dirty: false,
             usage_writer: None,
             fullscreen: false,

@@ -119,7 +119,8 @@ if ($Target -in 'explorer', 'explorer-search') {
   $seen = Do-It
   "bar first seen at: $seen ms"; Read-Focused
   if ([Gesture]::GetForegroundWindow() -eq $handle) { [Gesture]::Tap(0x1B); Start-Sleep -Milliseconds 200 }
-  [void][Gesture]::PostMessageW($handle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+  # A window that is showing search results does not always leave when asked with a message: ask the shell too.
+  try { $opened.Quit() } catch { [void][Gesture]::PostMessageW($handle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
   return
 }
 if ($Target -eq 'console') {

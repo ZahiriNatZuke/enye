@@ -133,18 +133,23 @@ enum State {
 /// it types a filler, which replaces the suggestion if there is one, erases the filler and the
 /// letter, and types the character.
 ///
-/// The filler is the picked character itself: no suggestion starts with "nñ", while the letter
-/// once more could bring one ("le" + "e" with "leer" in the history). Two limits remain: a field
-/// already at its length limit refuses the filler, and a program that ignores typed Unicode never
-/// sees it; in both one character more is erased.
+/// The filler is the letter itself: a field that took the letter once takes it again. Using the
+/// picked character instead was tried, because the doubled letter can bring a suggestion of its
+/// own ("le" + "e" with "leer" in the history): it broke PowerShell in the classic console, which
+/// loses track when an accented character arrives glued to a backspace. So three limits remain,
+/// and in each of them one character too many or too few is left: the doubled letter that
+/// completes again, a field already at its length limit, and the sign keys, whose character
+/// depends on the keyboard layout and get the plain backspace.
 ///
 /// `typed` is how many copies of the letter are on screen: holding the key before the trigger
 /// repeats it, and all of them go.
-fn replacement(typed: u16, picked: &str) -> Vec<Out> {
+fn replacement(letter: u32, typed: u16, picked: &str) -> Vec<Out> {
     let mut outs = Vec::with_capacity(usize::from(typed) + 3);
-    // One backspace must erase the filler: a character outside the basic plane is two units for
-    // some programs, so there the plain backspace stays.
-    let filler = picked.chars().next().filter(|c| c.len_utf16() == 1 && !c.is_control());
+    let filler = match letter {
+        0x41..=0x5A => Some(char::from(letter as u8 + 32)),
+        0x30..=0x39 => Some(char::from(letter as u8)),
+        _ => None,
+    };
     if let Some(c) = filler {
         outs.push(Out::Text(c.to_string()));
         outs.push(Out::Backspace);
@@ -498,7 +503,7 @@ impl Machine {
                     actions.push(Action::Hide);
                     actions.push(Action::Timer(None));
                     if let Some(c) = picked {
-                        actions.push(Action::Inject(replacement(typed, &c)));
+                        actions.push(Action::Inject(replacement(letter, typed, &c)));
                         actions.push(Action::Used(c));
                     }
                     return Step { swallow: false, actions };
@@ -540,7 +545,7 @@ impl Machine {
                 actions.push(Action::Timer(None));
                 let swallow = picked.is_some();
                 if let Some(c) = picked {
-                    let mut outs = replacement(typed, &c);
+                    let mut outs = replacement(letter, typed, &c);
                     outs.push(Out::KeyDown(ev.key));
                     actions.push(Action::Inject(outs));
                     actions.push(Action::Used(c));
@@ -1028,17 +1033,19 @@ mod tests {
     }
 
     #[test]
-    fn a_character_outside_the_basic_plane_keeps_the_plain_backspace() {
-        assert_eq!(replacement(1, "😀"), [Out::Backspace, Out::Text("😀".to_string())]);
+    fn letters_and_digits_get_a_filler_and_sign_keys_the_plain_backspace() {
+        let text = |t: &str| Out::Text(t.to_string());
+        assert_eq!(replacement(N, 1, "ñ"), [text("n"), Out::Backspace, Out::Backspace, text("ñ")]);
         assert_eq!(
-            replacement(2, "ñ"),
-            [
-                Out::Text("ñ".to_string()),
-                Out::Backspace,
-                Out::Backspace,
-                Out::Backspace,
-                Out::Text("ñ".to_string())
-            ]
+            replacement(N, 2, "ñ"),
+            [text("n"), Out::Backspace, Out::Backspace, Out::Backspace, text("ñ")],
+            "one more backspace for each repeat of the held letter"
+        );
+        assert_eq!(replacement(0x32, 1, "²"), [text("2"), Out::Backspace, Out::Backspace, text("²")]);
+        assert_eq!(
+            replacement(0xBF, 1, "¿"),
+            [Out::Backspace, text("¿")],
+            "the sign of that key depends on the layout"
         );
     }
 
