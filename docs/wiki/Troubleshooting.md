@@ -78,10 +78,11 @@ them by the sign they type on the keyboard you have set. Letters and digits are 
 
 ## The bar shows far from where I type
 
-Turn on **Settings → Bar → Bar next to the text cursor**. Some programs do not say where the cursor is (the Start menu
-search, some games and applications that draw everything themselves): in those the bar shows at the fixed position.
-Over the Start menu and its search panel the bar is placed right above the panel, because Windows draws those panels
-above every window.
+Turn on **Settings → Bar → Bar next to the text cursor**. Some programs do not say where the cursor is (some games
+and applications that draw everything themselves): in those the bar shows at the fixed position.
+
+In the Start menu and the search of the taskbar the bar cannot be over the line: Windows draws those panels and the
+taskbar above every window and would cover it. It shows beside the panel, on the side closest to the cursor.
 
 ## The settings window does not open
 

@@ -5,6 +5,19 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.1] - 2027-01-02
+
+### Fixed
+
+- **The bar next to the text cursor now works in many more programs**: File Explorer, the search of Windows, Telegram,
+  WhatsApp and others that only tell where the cursor is through UI Automation, the newer accessibility of Windows. It
+  is asked when the two older ways give no answer, for the position only and never for the text. As before, an Enye
+  that runs as administrator asks nothing of other programs.
+- In the Start menu and the search of the taskbar the bar shows beside the panel, on the side closest to the cursor,
+  and no longer far above. It cannot be over the line: Windows draws those panels above every window.
+- With the mouse over the bar the pointer is the normal arrow, not the busy one.
+- The drop-down lists of the settings window lose the shadow that looked like a dirty halo on the dark theme.
+
 ## [0.3.0] - 2027-01-02
 
 Enye can run as administrator, to work inside windows that run as administrator, without lending those rights to

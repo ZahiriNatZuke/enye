@@ -11,7 +11,7 @@ use enye_core::place::Rect;
 use enye_core::sys::wide;
 
 use crate::bar;
-use crate::caret::{Guid, LOAD_LIBRARY_SEARCH_SYSTEM32};
+use crate::caret::{Guid, Variant, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use crate::win::*;
 
 const CLSID_AUTOMATION: Guid = Guid(0xE22A_D333, 0xB25F, 0x460C, [0x83, 0xD0, 0x05, 0x81, 0x10, 0x73, 0x95, 0xC9]);
@@ -30,9 +30,12 @@ const TIMEOUT_MS: u32 = 1000;
 /// Places of the methods in the tables of `UIAutomationClient.h`.
 mod slot {
     pub const RELEASE: usize = 2;
+    pub const AUTOMATION_FROM_WINDOW: usize = 6;
     pub const AUTOMATION_FOCUSED: usize = 8;
+    pub const AUTOMATION_PROPERTY_IS: usize = 23;
     pub const AUTOMATION_SET_CONNECTION_TIMEOUT: usize = 61;
     pub const AUTOMATION_SET_TRANSACTION_TIMEOUT: usize = 63;
+    pub const ELEMENT_FIND_FIRST: usize = 5;
     pub const ELEMENT_PATTERN: usize = 14;
     pub const ELEMENT_CONTROL_TYPE: usize = 21;
     pub const ELEMENT_RECTANGLE: usize = 43;
@@ -59,7 +62,8 @@ impl Object {
     fn from(fill: impl FnOnce(*mut *mut c_void) -> i32) -> Option<Object> {
         let mut object = null_mut();
         let status = fill(&mut object);
-        let object = (!object.is_null()).then_some(Object(object))?;
+        // Made only when there is one: an empty `Object` would be released too.
+        let object = (!object.is_null()).then(|| Object(object))?;
         (status >= 0).then_some(object)
     }
 
@@ -124,8 +128,31 @@ impl Automation {
     pub fn caret(&self) -> Option<Rect> {
         // SAFETY: method of `IUIAutomation`.
         let element = Object::from(|out| unsafe { self.root.method::<GetObject>(slot::AUTOMATION_FOCUSED)(self.root.0, out) })?;
-        let caret = caret_range(&element).and_then(|range| self.caret_of(&range));
-        caret.filter(|caret| bar::believable(*caret)).or_else(|| field(&element))
+        self.caret_at(&element)
+    }
+
+    /// As `caret`, for the element with the keyboard inside `window`, which Windows does not know to
+    /// have it: the page of a browser kept in a window apart.
+    pub fn caret_in(&self, window: HWND) -> Option<Rect> {
+        type FromWindow = unsafe extern "system" fn(*mut c_void, HWND, *mut *mut c_void) -> i32;
+        type PropertyIs = unsafe extern "system" fn(*mut c_void, i32, Variant, *mut *mut c_void) -> i32;
+        type FindFirst = unsafe extern "system" fn(*mut c_void, i32, *mut c_void, *mut *mut c_void) -> i32;
+        const HAS_KEYBOARD_FOCUS: i32 = 30008;
+        const DESCENDANTS: i32 = 4;
+        // SAFETY: methods of `IUIAutomation` and `IUIAutomationElement`.
+        let element = unsafe {
+            let page = Object::from(|out| self.root.method::<FromWindow>(slot::AUTOMATION_FROM_WINDOW)(self.root.0, window, out))?;
+            let focused = Object::from(|out| {
+                self.root.method::<PropertyIs>(slot::AUTOMATION_PROPERTY_IS)(self.root.0, HAS_KEYBOARD_FOCUS, Variant::yes(), out)
+            })?;
+            Object::from(|out| page.method::<FindFirst>(slot::ELEMENT_FIND_FIRST)(page.0, DESCENDANTS, focused.0, out))?
+        };
+        self.caret_at(&element)
+    }
+
+    fn caret_at(&self, element: &Object) -> Option<Rect> {
+        let caret = caret_range(element).and_then(|range| self.caret_of(&range));
+        caret.filter(|caret| bar::believable(*caret)).or_else(|| field(element))
     }
 
     /// Where a range is. An empty one often has no rectangle: then the character before it says
@@ -241,4 +268,15 @@ fn field(element: &Object) -> Option<Rect> {
         right: rect.right,
         bottom: rect.bottom,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_question_without_an_answer_releases_nothing() {
+        assert!(Object::from(|_| 0).is_none(), "no object and no error");
+        assert!(Object::from(|_| -1).is_none(), "an error");
+    }
 }

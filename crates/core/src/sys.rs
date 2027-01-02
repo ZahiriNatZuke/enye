@@ -93,6 +93,62 @@ struct OsVersionInfo {
 #[link(name = "ntdll")]
 extern "system" {
     fn RtlGetVersion(info: *mut OsVersionInfo) -> i32;
+    fn NtQueryInformationProcess(process: Handle, class: i32, info: *mut c_void, size: u32, read: *mut u32) -> i32;
+}
+
+/// The process that started `pid`, or 0 if Windows does not say.
+fn parent_process(pid: u32) -> u32 {
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const BASIC_INFORMATION: i32 = 0;
+    // `PROCESS_BASIC_INFORMATION`: six fields of the size of a pointer; the last one is the parent.
+    let mut info = [0usize; 6];
+    // SAFETY: the buffer is ours and `size` says how long it is; the handle is closed once.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process == 0 {
+            return 0;
+        }
+        let size = std::mem::size_of_val(&info) as u32;
+        let status = NtQueryInformationProcess(process, BASIC_INFORMATION, info.as_mut_ptr().cast(), size, std::ptr::null_mut());
+        CloseHandle(process);
+        if status < 0 {
+            return 0;
+        }
+    }
+    info[5] as u32
+}
+
+/// The pages of the browser (WebView2) that the program of `front` started in a window apart. Some
+/// programs, such as WhatsApp, show the page inside their own window while the browser keeps
+/// another one, in the same place of the screen, and only that one knows where the text caret is.
+pub fn web_pages_of(front: isize) -> Vec<isize> {
+    let mut pages = Vec::new();
+    let mut program = 0;
+    // SAFETY: plain queries by window handle and by NUL-terminated class names.
+    unsafe {
+        GetWindowThreadProcessId(front, &mut program);
+        let (browser, page) = (wide("Chrome_WidgetWin_1"), wide("Chrome_RenderWidgetHostHWND"));
+        let mut window = 0;
+        if program == 0 {
+            return pages;
+        }
+        loop {
+            window = FindWindowExW(0, window, browser.as_ptr(), std::ptr::null());
+            if window == 0 {
+                break;
+            }
+            let mut pid = 0;
+            GetWindowThreadProcessId(window, &mut pid);
+            if IsWindowVisible(window) == 0 || pid == program || parent_process(pid) != program {
+                continue;
+            }
+            let found = FindWindowExW(window, 0, page.as_ptr(), std::ptr::null());
+            if found != 0 && process_path(pid).to_lowercase().ends_with("\\msedgewebview2.exe") {
+                pages.push(found);
+            }
+        }
+    }
+    pages
 }
 
 /// Build number of the running Windows, or 0 if it cannot be read. 22000 is the first Windows 11.

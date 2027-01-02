@@ -148,13 +148,26 @@ type CoInitializeEx = unsafe extern "system" fn(*const c_void, u32) -> i32;
 #[repr(C)]
 pub struct Guid(pub u32, pub u16, pub u16, pub [u8; 8]);
 
-/// `VARIANT` holding a 32-bit integer, as `accLocation` takes it (24 bytes on 64-bit Windows).
+/// `VARIANT` holding a small value (24 bytes on 64-bit Windows).
 #[repr(C)]
-struct Variant {
+pub struct Variant {
     kind: u16,
     reserved: [u16; 3],
     value: i64,
     padding: u64,
+}
+
+impl Variant {
+    /// The logical value "true".
+    pub fn yes() -> Variant {
+        const VT_BOOL: u16 = 11;
+        Variant {
+            kind: VT_BOOL,
+            reserved: [0; 3],
+            value: 0xFFFF,
+            padding: 0,
+        }
+    }
 }
 
 /// The start of the method table of `IAccessible`: only the three methods of every COM object and
@@ -215,7 +228,7 @@ fn worker() {
             .filter(|window| *window != 0 && !NEWER_ONLY.load(Ordering::Relaxed))
             .filter_map(|window| accessible_caret(from_window, window))
             .find(|caret| crate::bar::believable(*caret))
-            .or_else(|| automation.as_ref().and_then(newer_caret));
+            .or_else(|| automation.as_ref().and_then(|automation| newer_caret(automation, request.active)));
         let Some(rect) = found else {
             continue;
         };
@@ -229,15 +242,20 @@ fn worker() {
 
 /// The caret through UI Automation. Programs built on a browser (WhatsApp) only start to answer after
 /// they are asked for the first time, so a question without an answer is made again twice.
-fn newer_caret(automation: &uia::Automation) -> Option<Rect> {
+fn newer_caret(automation: &uia::Automation, active: HWND) -> Option<Rect> {
     for wait in [0, 120, 300] {
         std::thread::sleep(std::time::Duration::from_millis(wait));
         // Nobody waits any more for a question that a newer one replaced.
         if PENDING.lock().map_or(true, |pending| pending.is_some()) {
             return None;
         }
-        if let Some(caret) = automation.caret() {
-            return Some(caret);
+        let caret = automation.caret().or_else(|| {
+            enye_core::sys::web_pages_of(active)
+                .into_iter()
+                .find_map(|page| automation.caret_in(page))
+        });
+        if caret.is_some() {
+            return caret;
         }
     }
     None
