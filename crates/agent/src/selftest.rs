@@ -156,10 +156,23 @@ fn next_to(bar: Rect, caret: Rect) -> bool {
 
 /// One gesture with the bar left open long enough to be placed; returns where the bar was.
 fn bar_place(t: &mut Test, trigger: u32) -> Option<Rect> {
+    bar_place_when(t, trigger, 500, |_| false)
+}
+
+/// One gesture with the bar left open until it is where `there` says, or until `wait_ms` at most.
+/// The answer of another program has no fixed time: the check waits for the bar to move, within a limit.
+fn bar_place_when(t: &mut Test, trigger: u32, wait_ms: u64, there: impl Fn(Rect) -> bool) -> Option<Rect> {
     t.key(N, true);
     t.key(trigger, true);
-    pump(500);
-    let place = bar::rect().filter(|_| bar::visible());
+    let end = now() + wait_ms;
+    let mut place = None;
+    while now() < end {
+        pump(50);
+        place = bar::rect().filter(|_| bar::visible());
+        if place.is_some_and(&there) {
+            break;
+        }
+    }
     t.key(trigger, false);
     t.key(N, false);
     pump(100);
@@ -229,7 +242,7 @@ fn caret_cases(t: &mut Test, dir: &std::path::Path, trigger: u32, space: bool) {
     t.clear();
 
     app::accessible_caret_only(true);
-    let place = bar_place(t, trigger);
+    let place = bar_place_when(t, trigger, 3000, |bar| caret.is_some_and(|caret| next_to(bar, caret)));
     let ok = matches!((place, caret), (Some(bar), Some(caret)) if next_to(bar, caret));
     t.check(
         "the bar moves next to a caret found by accessibility",
@@ -279,7 +292,7 @@ fn caret_cases(t: &mut Test, dir: &std::path::Path, trigger: u32, space: bool) {
     t.clear();
 
     // The second thread is free again once that program went away.
-    let place = bar_place(t, trigger);
+    let place = bar_place_when(t, trigger, 3000, |bar| caret.is_some_and(|caret| next_to(bar, caret)));
     let ok = matches!((place, caret), (Some(bar), Some(caret)) if next_to(bar, caret));
     t.check(
         "after that the caret is found again",

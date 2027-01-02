@@ -90,16 +90,25 @@ pub fn ask(gesture: u32, front: HWND, reply_to: HWND, message: u32) {
         message,
     });
     drop(pending);
-    if !STARTED.swap(true, Ordering::Relaxed) {
-        // Created the first time the option is used: with it off, Enye has one thread and never
-        // loads the accessibility libraries. It is never joined: it may be waiting for a program
-        // that does not answer, and closing Enye must not wait for that.
-        if std::thread::Builder::new().name("caret".to_string()).spawn(worker).is_err() {
-            STARTED.store(false, Ordering::Relaxed);
-            return;
-        }
+    if start() {
+        WAKE.notify_one();
     }
-    WAKE.notify_one();
+}
+
+/// Starts the second thread if it is not running yet. Called when the option is turned on, so
+/// that the first gesture does not pay for starting a thread and loading the accessibility
+/// libraries. With the option off this is never called: Enye has one thread and loads neither.
+/// The thread is never joined: it may be waiting for a program that does not answer, and closing
+/// Enye must not wait for that.
+pub fn start() -> bool {
+    if STARTED.swap(true, Ordering::Relaxed) {
+        return true;
+    }
+    let started = std::thread::Builder::new().name("caret".to_string()).spawn(worker).is_ok();
+    if !started {
+        STARTED.store(false, Ordering::Relaxed);
+    }
+    started
 }
 
 /// The answer to `gesture`, once.
