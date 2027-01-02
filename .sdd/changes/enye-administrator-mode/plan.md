@@ -27,43 +27,43 @@ settings, the environment of the child, the manual check script, the texts).
 <!-- One checklist item per task: "- [ ] T<n> — title (REQ-NNN, ...)". Close it with [x]; drop it with
 "- [-] T<n> ... dropped: <reason>". Every requirement needs at least one task that is not dropped. -->
 
-- [ ] T1 — Tokens and the boundary question (REQ-001)
+- [x] T1 — Tokens and the boundary question (REQ-001)
   - Files or modules: `crates/core/src/sys.rs` (token facts: elevation, type, integrity, UI access, account; session account; machine-wide prompt setting; the desktop program's token, re-checked), new pure `boundary(...)` in `crates/core/src/rights.rs`
   - Verification: unit tests, one row per case of REQ-001
   - Depends on: none
-- [ ] T2 — The protected folder (REQ-002)
+- [x] T2 — The protected folder (REQ-002)
   - Files or modules: `crates/core/src/rights.rs` (pure path and permission decisions), `crates/core/src/sys.rs` (security descriptor reader, known folders), `crates/agent/src/app.rs` (`run`)
   - Verification: unit tests of REQ-002; installer check (the installed folder passes)
   - Depends on: T1
-- [ ] T3 — Reading with the desktop's rights; nothing written; no counts from disk (REQ-003, REQ-004)
+- [x] T3 — Reading with the desktop's rights; nothing written; no counts from disk (REQ-003, REQ-004)
   - Files or modules: `crates/core/src/sys.rs` (impersonation guard), `crates/core/src/config.rs` (reader for a file on disk, bounded; restricted load), `crates/core/src/usage.rs`, `crates/agent/src/app.rs` (no read on the hook thread)
   - Verification: unit tests; `--selftest restricted`
   - Depends on: T1
-- [ ] T4 — Keys of the keyboard only (REQ-005)
+- [x] T4 — Keys of the keyboard only (REQ-005)
   - Files or modules: `crates/core/src/keys.rs` or new `held.rs` (pure key table), `crates/agent/src/app.rs` (hook, `mods`, `tick`, `forget_released`, desktop switch, 15-second cap), `crates/agent/src/win.rs`
   - Verification: unit tests of the table; `--selftest restricted`; manual typed gesture
   - Depends on: T1
-- [ ] T5 — One-letter own characters (REQ-006)
+- [x] T5 — One-letter own characters (REQ-006)
   - Files or modules: `crates/core/src/config.rs` (`restrict`), applied in `init` and `reloaded`
   - Verification: unit test with the upper-case traps
   - Depends on: none
-- [ ] T6 — Every group of keys goes to the window of the gesture (REQ-007)
+- [x] T6 — Every group of keys goes to the window of the gesture (REQ-007)
   - Files or modules: `crates/agent/src/app.rs` (`send`, `run_actions`, the waiting phase), `crates/agent/src/selftest.rs` (new case)
   - Verification: self-test `space` and `arrows` with the new case; `gesture-test.ps1` on Notepad, a browser page and address bar, Start search, Explorer
   - Depends on: none
-- [ ] T7 — No accessibility; self-test refused with a boundary; restricted self-test (REQ-008, REQ-012)
+- [x] T7 — No accessibility; self-test refused with a boundary; restricted self-test (REQ-008, REQ-012)
   - Files or modules: `crates/agent/src/app.rs` (an entry that delivers a key as if from the keyboard, used by the self-test only), `crates/agent/src/caret.rs`, `crates/agent/src/main.rs`, `crates/agent/src/selftest.rs` (injected gesture ignored; in-process gesture opens the bar; no `caret` thread, no `oleacc.dll`; read while impersonating a copy of its own token), `.github/workflows/ci.yml`
   - Verification: `--selftest restricted` locally and in CI on both images
   - Depends on: T3, T4, T5
-- [ ] T8 — The settings window with the desktop's rights; messages; coexistence; state (REQ-009, REQ-010, REQ-011, REQ-013, REQ-019)
+- [x] T8 — The settings window with the desktop's rights; messages; coexistence; state (REQ-009, REQ-010, REQ-011, REQ-013, REQ-019)
   - Files or modules: `crates/core/src/sys.rs` (`spawn_as_desktop_user`: token checks, `CreateEnvironmentBlock`, working folder, desktop), `crates/agent/src/app.rs` (`open_settings` one at a time, `run` with a copy already running), `crates/settings/src/main.rs`, `crates/settings/ui/`
   - Verification: layout tests; manual check
   - Depends on: T1
-- [ ] T9 — Findings of the full sweep (REQ-018)
+- [x] T9 — Findings of the full sweep (REQ-018)
   - Files or modules: `crates/agent/src/app.rs` (usage removal, end of session), `crates/settings/`, `scripts/install.ps1`, `.github/workflows/`
   - Verification: `ui-check`, CI
   - Depends on: none
-- [ ] T10 — Installer for all users and its check (REQ-014)
+- [x] T10 — Installer for all users and its check (REQ-014)
   - Files or modules: `scripts/install.ps1` (module path limited to the system's), `scripts/install-check.ps1`, `crates/agent/src/main.rs` (`--check-folder`)
   - Verification: installer check in CI
   - Depends on: T2
@@ -71,7 +71,7 @@ settings, the environment of the child, the manual check script, the texts).
   - Files or modules: `scripts/elevated-check.ps1`
   - Verification: run on the owner's PC with the owner accepting the prompts and typing the gesture
   - Depends on: T1 to T8, T10
-- [ ] T12 — Documentation in both languages and the promises, rewritten (REQ-015)
+- [x] T12 — Documentation in both languages and the promises, rewritten (REQ-015)
   - Files or modules: `docs/wiki/`, `SECURITY.md`, `README.md`, `README.es.md`, `CHANGELOG.md`, `docs/portable-readme.txt`
   - Verification: review; `check-repo`
   - Depends on: T1 to T10
