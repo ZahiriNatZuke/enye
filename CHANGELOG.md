@@ -16,6 +16,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - In the Start menu and the search of the taskbar the bar shows beside the panel, on the side closest to the cursor,
   and no longer far above. It cannot be over the line: Windows draws those panels above every window.
 - With the mouse over the bar the pointer is the normal arrow, not the busy one.
+- Updating with the installer no longer leaves the previous version in a folder aside: it is removed once the new one
+  runs. The settings are not touched, as before.
 - The drop-down lists of the settings window lose the shadow that looked like a dirty halo on the dark theme.
 
 ## [0.3.0] - 2027-01-02

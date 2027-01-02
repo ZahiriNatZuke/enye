@@ -1,6 +1,7 @@
 # Copies Enye to %LOCALAPPDATA%\Programs\Enye for the current user (no administrator), adds it to the Start
 # menu and starts it. By default it takes dist\Enye (made by package.ps1); -Source points at another folder,
-# for example the unzipped release. The previous program folder is kept as Enye.previous.
+# for example the unzipped release. The previous program is removed once the
+# new one runs, and the settings of the user are never touched.
 # If anything fails halfway, the previous program is put back and started again: Enye is never left stopped.
 # -Uninstall stops Enye and removes the program folder, the Start menu entry, the start-with-Windows entry and
 # the cache of the settings window; -Purge also removes the configuration in %APPDATA%\Enye.
@@ -266,6 +267,8 @@ try {
 }
 catch { Write-Warning "The Start menu entry could not be created: $($_.Exception.Message)" }
 
+# The previous program is only worth keeping while the new one has not been seen running.
+$works = $true
 if (-not $NoStart) {
     Start-Process -FilePath $agent
     Start-Sleep -Milliseconds 800
@@ -273,5 +276,13 @@ if (-not $NoStart) {
     $elsewhere = $running | Where-Object { $_.Path -ne $agent }
     if ($elsewhere) { Write-Warning "Another copy of Enye is still running from $($elsewhere[0].Path). Close it and start $agent." }
     elseif (-not $running) { Write-Warning "Enye was copied but did not start. Run $agent." }
+    $works = $running -and -not $elsewhere
+}
+if (Test-Path -LiteralPath $previous) {
+    if ($works) {
+        try { Remove-Item -LiteralPath $previous -Recurse -Force }
+        catch { Write-Warning "The previous version could not be removed: it is in $previous and can be deleted. $($_.Exception.Message)" }
+    }
+    else { Write-Warning "The previous version is kept in $previous until the next update." }
 }
 "Enye installed in $target"

@@ -1,4 +1,4 @@
-# Checks install.ps1 from start to finish: a first install, an update that keeps the previous program, a
+# Checks install.ps1 from start to finish: a first install, an update that leaves nothing of the previous program, a
 # failure halfway that puts the previous program back, and an uninstall.
 # It installs into throwaway folders, but it stops any Enye that is running, so it is meant for a machine that
 # is itself thrown away afterwards (the CI runner): it refuses to run anywhere else unless -Here is given.
@@ -44,7 +44,7 @@ try {
 
     Set-Content "$target\from-before.txt" 'the program that was installed'
     $said = Install 'NoStart'
-    Check 'an update keeps the previous program aside' ((Test-Path "$target.previous\from-before.txt") -and (Test-Path "$target\enye.exe") -and -not (Test-Path "$target\from-before.txt")) $said
+    Check 'an update leaves nothing of the previous program' (-not (Test-Path "$target.previous") -and -not (Test-Path "$target.new") -and (Test-Path "$target\enye.exe") -and -not (Test-Path "$target\from-before.txt")) $said
 
     # A program that cannot be moved must not leave the folder half replaced. Here a file of it is held open the
     # way a program that is still running holds it: it can be read and run, and its folder cannot be renamed.
