@@ -47,6 +47,23 @@ pub struct Status {
     pub listening: bool,
     /// The last program in which Enye did not listen, and why. File name only.
     pub held: Option<(Held, String)>,
+    /// What has happened since Enye started. Counts only: nothing of what was typed.
+    pub counts: Counts,
+}
+
+/// Enough to tell where a gesture that "does nothing" stops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Counts {
+    /// The trigger arrived while a letter was held.
+    pub triggers: u32,
+    /// The bar was shown.
+    pub bars: u32,
+    /// A character was inserted.
+    pub picks: u32,
+    /// A gesture was dropped because another window came to the front.
+    pub focus_lost: u32,
+    /// A gesture was refused because a program had the screen in exclusive full screen.
+    pub fullscreen: u32,
 }
 
 /// What a look at the agent's window says.
@@ -79,7 +96,11 @@ impl Status {
             Some((held, program)) => (held.code(), clean_program(program)),
             None => ("", String::new()),
         };
-        format!("{PREFIX}|{FORMAT}|{flags}|{why}|{program}")
+        let c = self.counts;
+        format!(
+            "{PREFIX}|{FORMAT}|{flags}|{why}|{program}|{},{},{},{},{}",
+            c.triggers, c.bars, c.picks, c.focus_lost, c.fullscreen
+        )
     }
 }
 
@@ -96,12 +117,22 @@ pub fn read(title: Option<&str>) -> Agent {
         return Agent::Older;
     };
     let held = Held::from_code(why).map(|held| (held, clean_program(program)));
+    let mut numbers = parts.next().unwrap_or_default().split(',').map(|n| n.parse::<u32>().unwrap_or(0));
+    let mut next = || numbers.next().unwrap_or(0);
+    let counts = Counts {
+        triggers: next(),
+        bars: next(),
+        picks: next(),
+        focus_lost: next(),
+        fullscreen: next(),
+    };
     Agent::Running(Status {
         paused: flags.contains('p'),
         enabled: flags.contains('e'),
         tray_icon: flags.contains('t'),
         listening: flags.contains('l'),
         held,
+        counts,
     })
 }
 
@@ -117,6 +148,13 @@ mod tests {
             tray_icon: false,
             listening: false,
             held: Some((Held::WindowsGame, "Some Game.exe".to_string())),
+            counts: Counts {
+                triggers: 12,
+                bars: 9,
+                picks: 7,
+                focus_lost: 2,
+                fullscreen: 1,
+            },
         };
         assert_eq!(read(Some(&status.to_title())), Agent::Running(status));
         let plain = Status {
@@ -125,7 +163,7 @@ mod tests {
             listening: true,
             ..Status::default()
         };
-        assert_eq!(plain.to_title(), "Enye agent|2|etl||");
+        assert_eq!(plain.to_title(), "Enye agent|2|etl|||0,0,0,0,0");
         assert_eq!(read(Some(&plain.to_title())), Agent::Running(plain));
     }
 

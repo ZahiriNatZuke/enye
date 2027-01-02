@@ -24,3 +24,5 @@ pub const MSG_COMMAND: u32 = 0x8000 + 16;
 pub const CMD_PAUSE: usize = 1;
 pub const CMD_RESUME: usize = 2;
 pub const CMD_OPEN_SETTINGS: usize = 3;
+/// Publish the state again, with the counts as they are now.
+pub const CMD_PUBLISH: usize = 4;
