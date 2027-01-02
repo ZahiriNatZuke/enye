@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The automatic checks now go through every page of the settings window on the latest Windows image too. They could
+  not before because, from an elevated process, a recent WebView2 takes no browser arguments from the environment;
+  the checks now give the debugging port through the machine policy. Nothing changes in the programs.
+
 ## [0.1.2] - 2027-01-01
 
 Found while verifying 0.1.1 on the Windows 10 generation.

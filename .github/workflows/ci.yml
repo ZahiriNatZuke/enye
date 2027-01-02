@@ -97,24 +97,20 @@ jobs:
         if: env.WEBVIEW2 == 'yes'
         shell: pwsh
         run: |
-          node scripts/ui-check.mjs target\release\enye-settings.exe (Join-Path $env:RUNNER_TEMP 'shots')
-          # Exit code 4: the window runs but its WebView2 ignores the debugging flag the checks connect through
-          # (Windows Server 2025 with WebView2 158). Server 2022 must always be driven; elsewhere it is enough
-          # that the window really opens, and the run says so.
-          if ($LASTEXITCODE -eq 4 -and '${{ matrix.os }}' -ne 'windows-2022') {
-            $env:ENYE_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'enye-window'
-            New-Item -ItemType Directory -Force $env:ENYE_CONFIG_DIR | Out-Null
-            $window = Start-Process -FilePath target\release\enye-settings.exe -PassThru
-            Start-Sleep -Seconds 20
-            $window.Refresh()
-            $browsers = (Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object).Count
-            $opened = -not $window.HasExited -and $window.MainWindowTitle -eq 'Enye' -and $browsers -gt 0
-            "settings window: exited=$($window.HasExited) title='$($window.MainWindowTitle)' browser processes=$browsers"
-            if (-not $window.HasExited) { Stop-Process -Id $window.Id -Force }
-            if (-not $opened) { throw 'The settings window did not open.' }
-            '::warning::The settings window opens on this image, but its pages could not be checked: this WebView2 ignores the debugging flag.'
-            exit 0
+          # Everything runs elevated on these runners, and from an elevated process a recent WebView2 takes no
+          # browser arguments from the environment or from HKCU. The machine policy is the way left to open the
+          # debugging port the checks connect through.
+          $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+          $listener.Start()
+          $port = $listener.LocalEndpoint.Port
+          $listener.Stop()
+          foreach ($policy in 'HKLM:\SOFTWARE\Policies', 'HKLM:\SOFTWARE\WOW6432Node\Policies') {
+            $key = "$policy\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+            New-Item $key -Force | Out-Null
+            Set-ItemProperty $key -Name 'enye-settings.exe' -Value "--remote-debugging-port=$port"
           }
+          $env:ENYE_UI_CHECK_PORT = $port
+          node scripts/ui-check.mjs target\release\enye-settings.exe (Join-Path $env:RUNNER_TEMP 'shots')
           if ($LASTEXITCODE -ne 0) { throw 'The window checks failed.' }
 
       - name: Say so when the settings window could not be tried

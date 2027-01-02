@@ -55,7 +55,10 @@
   background. Its screenshots showed finding F-29, fixed in 0.1.2. Since then the job `desktop` of `ci.yml` repeats this
   on every change. On the latest image (Windows Server 2025, WebView2 158) the self-tests pass and the window opens, but
   its pages cannot be checked: that WebView2 starts without the debugging flag given in
-  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, so the job only confirms the window opens and says so in a warning. A Windows 10 desktop itself was not tried.
+  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, so the job only confirmed that the window opens. The cause was found afterwards: everything runs elevated on those
+  runners, and from an elevated process a recent WebView2 ignores that variable and the HKCU policy (documented by
+  Microsoft in "Develop secure WebView2 apps"; an experiment with six ways of giving the flag confirmed it). The job
+  now gives the port through the HKLM policy and checks every page on both images. A Windows 10 desktop itself was not tried.
 - An isolated delay of about 1.5 s on one key was seen twice in early testing. It did not come back in 40 consecutive
   self-tests with the new measurement (every run: 0 ms to reach Enye, 0 ms in other listeners; 16 ms per key, once 32).
   Its cause is not established.

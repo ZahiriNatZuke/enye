@@ -10,8 +10,12 @@ import os from 'node:os';
 import path from 'node:path';
 
 const [exe, outDir] = process.argv.slice(2);
-// A port that is free right now: a fixed one can be taken or reserved by the system.
-const PORT = await new Promise((resolve, reject) => {
+// From an elevated process WebView2 takes no browser arguments from the environment (nor from HKCU), so the
+// debugging port has to come from the machine policy instead, and the caller says which port it wrote there:
+//   HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments, value "enye-settings.exe"
+//   = --remote-debugging-port=<port>, and ENYE_UI_CHECK_PORT=<port>
+// Otherwise a port that is free right now: a fixed one can be taken or reserved by the system.
+const PORT = Number(process.env.ENYE_UI_CHECK_PORT) || await new Promise((resolve, reject) => {
   const probe = net.createServer().once('error', reject).listen(0, '127.0.0.1', () => {
     const { port } = probe.address();
     probe.close(() => resolve(port));
@@ -45,9 +49,9 @@ try {
     if (!ws) await sleep(200);
   }
   if (!ws && ended === 'still running' && last.startsWith('no answer')) {
-    // Seen on Windows Server 2025 with WebView2 158: the window opens, but the browser is started without the
-    // debugging flag given in WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, so there is nothing to connect to.
-    console.log(`SKIP  the settings window is running but this WebView2 did not open the debugging port (${last})`);
+    // The window opens, but the browser was started without the debugging flag, so there is nothing to connect
+    // to. That is what a recent WebView2 does when this runs elevated: see the note on ENYE_UI_CHECK_PORT above.
+    console.log(`SKIP  the settings window is running but WebView2 did not open the debugging port (${last}); if this runs elevated, the port has to be given through the machine policy`);
     clearTimeout(timer);
     child.kill();
     process.exit(4);
