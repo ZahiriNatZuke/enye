@@ -53,7 +53,9 @@
 - The Windows 10 generation was tried on a GitHub runner with Windows Server 2022 (build 20348, no Mica, WebView2 131):
   both self-tests through the real keyboard hook pass and the settings window passes its checks painting its own
   background. Its screenshots showed finding F-29, fixed in 0.1.2. Since then the job `desktop` of `ci.yml` repeats this
-  on every change, on Server 2022 and on the latest image. A Windows 10 desktop itself was not tried.
+  on every change. On the latest image (Windows Server 2025, WebView2 158) the self-tests pass and the window opens, but
+  its pages cannot be checked: that WebView2 starts without the debugging flag given in
+  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, so the job only confirms the window opens and says so in a warning. A Windows 10 desktop itself was not tried.
 - An isolated delay of about 1.5 s on one key was seen twice in early testing. It did not come back in 40 consecutive
   self-tests with the new measurement (every run: 0 ms to reach Enye, 0 ms in other listeners; 16 ms per key, once 32).
   Its cause is not established.

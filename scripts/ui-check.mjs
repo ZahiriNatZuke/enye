@@ -1,5 +1,6 @@
 // Drives the settings window through the WebView2 debugging port: functional checks and screenshots to look at.
 // usage: node scripts/ui-check.mjs target/release/enye-settings.exe <folder for the screenshots>
+// Exit code: 0 all checks pass, 1 a check fails, 3 timed out, 4 the window runs but cannot be driven here.
 // It works on a throwaway settings folder. Where PowerToys Quick Accent settings exist it also imports them
 // (into that throwaway folder) and undoes the import.
 import { spawn } from 'node:child_process';
@@ -42,6 +43,14 @@ try {
       else last = `the port answers but lists no page: ${JSON.stringify(targets.map(t => [t.type, t.url])).slice(0, 300)}`;
     } catch (error) { last = `no answer on port ${PORT}: ${error.cause?.code || error.message}`; }
     if (!ws) await sleep(200);
+  }
+  if (!ws && ended === 'still running' && last.startsWith('no answer')) {
+    // Seen on Windows Server 2025 with WebView2 158: the window opens, but the browser is started without the
+    // debugging flag given in WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, so there is nothing to connect to.
+    console.log(`SKIP  the settings window is running but this WebView2 did not open the debugging port (${last})`);
+    clearTimeout(timer);
+    child.kill();
+    process.exit(4);
   }
   if (!ws) throw new Error(`the settings window could not be driven after 30 s (${last}); the program is ${ended}${said ? '; it said: ' + said.trim() : ''}`);
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });

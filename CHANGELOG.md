@@ -17,7 +17,9 @@ Found while verifying 0.1.1 on the Windows 10 generation.
 ### Changed
 
 - Every change is now also run for real on both generations of Windows (Server 2022, which is the Windows 10 one, and
-  the latest): the agent's self-test through the keyboard hook and the settings window page by page.
+  the latest image): the agent's self-test through the keyboard hook on both, and the settings window page by page on
+  Server 2022. On the latest image the window is only checked to open, because its WebView2 ignores the debugging flag
+  the page checks connect through.
 - `scripts/fullscreen-test.ps1` checks the bar against a program in Direct3D exclusive full screen.
 
 ## [0.1.1] - 2027-01-01
