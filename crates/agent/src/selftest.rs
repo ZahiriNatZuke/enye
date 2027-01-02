@@ -6,7 +6,9 @@ use enye_core::sys::wide;
 
 use crate::app::{self, TAG};
 use crate::bar;
+use crate::caret;
 use crate::win::*;
+use enye_core::place::Rect;
 
 const N: u32 = 0x4E;
 const E: u32 = 0x45;
@@ -142,6 +144,150 @@ fn complete_paths(edit: HWND) -> bool {
         init(std::ptr::null(), COINIT_APARTMENTTHREADED) >= 0
             && complete(edit, SHACF_FILESYSTEM | SHACF_AUTOAPPEND_FORCE_ON | SHACF_AUTOSUGGEST_FORCE_OFF) >= 0
     }
+}
+
+/// The bar is right above or right below the caret's line and over it horizontally.
+fn next_to(bar: Rect, caret: Rect) -> bool {
+    let over = bar.left <= caret.left && caret.left < bar.right;
+    let above = bar.bottom <= caret.top && caret.top - bar.bottom <= 40;
+    let below = bar.top >= caret.bottom && bar.top - caret.bottom <= 40;
+    over && (above || below)
+}
+
+/// One gesture with the bar left open long enough to be placed; returns where the bar was.
+fn bar_place(t: &mut Test, trigger: u32) -> Option<Rect> {
+    t.key(N, true);
+    t.key(trigger, true);
+    pump(500);
+    let place = bar::rect().filter(|_| bar::visible());
+    t.key(trigger, false);
+    t.key(N, false);
+    pump(100);
+    place
+}
+
+/// A window that takes the keyboard and then stops answering for a while, as a hung program does.
+fn hung_window(silent_ms: u32) -> Option<(HWND, std::thread::JoinHandle<()>)> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        // SAFETY: a window of this thread, created, pumped for a moment and destroyed here.
+        unsafe {
+            let hwnd = CreateWindowExW(
+                WS_EX_TOPMOST,
+                wide("EDIT").as_ptr(),
+                wide("").as_ptr(),
+                WS_CAPTION | WS_VISIBLE,
+                520,
+                60,
+                300,
+                90,
+                0,
+                0,
+                GetModuleHandleW(std::ptr::null()),
+                std::ptr::null(),
+            );
+            SetForegroundWindow(hwnd);
+            let _ = sender.send(hwnd);
+            pump(300);
+            Sleep(silent_ms);
+            DestroyWindow(hwnd);
+        }
+    });
+    let hwnd = receiver
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .ok()
+        .filter(|hwnd| *hwnd != 0)?;
+    Some((hwnd, thread))
+}
+
+/// The bar next to the text caret: by the system caret, by accessibility, and in front of a
+/// program that does not answer.
+fn caret_cases(t: &mut Test, dir: &std::path::Path, trigger: u32, space: bool) {
+    let config = format!(
+        r#"{{"trigger":"{}","inputDelayMs":150,"sets":["es"],"sortByUsage":false,"gameMode":false,"atCaret":true,"position":"bottom-right"}}"#,
+        if space { "space" } else { "arrows" }
+    );
+    if std::fs::write(dir.join("config.json"), config).is_err() || !enye_core::sys::notify_agent() {
+        t.check(
+            "the bar can be asked to follow the caret",
+            false,
+            "could not apply the setting".to_string(),
+        );
+        return;
+    }
+    pump(200);
+    let edit = t.edit;
+
+    let caret = caret::system(edit);
+    let place = bar_place(t, trigger);
+    let ok = matches!((place, caret), (Some(bar), Some(caret)) if next_to(bar, caret));
+    t.check(
+        "the bar opens next to the system caret",
+        ok,
+        format!("bar {place:?}, caret {caret:?}"),
+    );
+    t.clear();
+
+    app::accessible_caret_only(true);
+    let place = bar_place(t, trigger);
+    let ok = matches!((place, caret), (Some(bar), Some(caret)) if next_to(bar, caret));
+    t.check(
+        "the bar moves next to a caret found by accessibility",
+        ok,
+        format!("bar {place:?}, caret {caret:?}"),
+    );
+    t.clear();
+
+    // A program that does not answer: the question waits on the second thread, the bar opens at
+    // its fixed place and no key is held up.
+    let fixed = match hung_window(1500) {
+        Some((hung, thread)) => {
+            pump(350);
+            // SAFETY: plain query.
+            let in_front = unsafe { GetForegroundWindow() } == hung;
+            let slowest_before = t.slowest_send_ms;
+            t.slowest_send_ms = 0;
+            t.edit = hung;
+            let place = bar_place(t, trigger);
+            let slowest = t.slowest_send_ms;
+            t.slowest_send_ms = slowest_before.max(slowest);
+            t.edit = edit;
+            t.focus_lost = false;
+            while !thread.is_finished() {
+                pump(50);
+            }
+            let _ = thread.join();
+            // SAFETY: our own window.
+            unsafe { SetForegroundWindow(edit) };
+            pump(300);
+            if in_front {
+                t.check(
+                    "in front of a program that does not answer the bar still opens and no key waits",
+                    place.is_some() && slowest < 50,
+                    format!("bar {place:?}, slowest key {slowest} ms"),
+                );
+            } else {
+                println!("SKIP  the silent window could not take the keyboard");
+            }
+            place
+        }
+        None => {
+            println!("SKIP  the silent window could not be created");
+            None
+        }
+    };
+    t.clear();
+
+    // The second thread is free again once that program went away.
+    let place = bar_place(t, trigger);
+    let ok = matches!((place, caret), (Some(bar), Some(caret)) if next_to(bar, caret));
+    t.check(
+        "after that the caret is found again",
+        ok,
+        format!("bar {place:?}, fixed place was {fixed:?}"),
+    );
+    app::accessible_caret_only(false);
+    t.clear();
 }
 
 /// Opens the test text box and takes the keyboard focus. Returns the box and the window that had it.
@@ -346,6 +492,42 @@ pub fn run(mode: Option<&str>) -> i32 {
         t.key(trigger, false);
         t.key(N, false);
         t.expect_text("another key inserts the selection first", "ñx");
+
+        // Holding the letter a little too long repeats it; all the copies are replaced.
+        t.key(N, true);
+        t.key(N, true);
+        t.key(N, true);
+        t.key(trigger, true);
+        pump(400);
+        t.key(trigger, false);
+        t.key(N, false);
+        t.expect_text("the repeats of a held letter are replaced too", "ñ");
+
+        // A second tap before the bar is up is already a step through the choices, not typing.
+        t.key(U, true);
+        t.key(trigger, true);
+        t.key(trigger, false);
+        t.key(trigger, true);
+        pump(400);
+        t.key(trigger, false);
+        t.key(U, false);
+        t.expect_text(
+            "a second tap before the bar opens moves the selection",
+            if space { "ü" } else { "ú" },
+        );
+
+        t.key(N, true);
+        t.key(trigger, true);
+        t.key(VK_ESCAPE, true);
+        t.key(VK_ESCAPE, false);
+        pump(400);
+        let closed = !bar::visible();
+        t.key(trigger, false);
+        t.key(N, false);
+        t.check("escape during the wait cancels", closed, format!("bar hidden {closed}"));
+        t.expect_text("escape during the wait types nothing else", "n");
+
+        caret_cases(&mut t, &dir, trigger, space);
 
         // A box that completes what is typed leaves its suggestion selected after the letter: here
         // `C:\u` becomes `C:\users` with `sers` selected. A lone backspace would only remove `sers`.
