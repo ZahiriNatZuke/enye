@@ -19,6 +19,9 @@ jobs:
       - run: cargo build --release --locked
       - shell: pwsh
         run: pwsh -NoProfile -File scripts\caret-check.ps1 -Folder target\release -Out "$env:RUNNER_TEMP\caret"
+      - if: always()
+        shell: pwsh
+        run: pwsh -NoProfile -File scripts\open-temp.ps1 -Exe target\release\enye-settings.exe -Out "$env:RUNNER_TEMP\caret"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

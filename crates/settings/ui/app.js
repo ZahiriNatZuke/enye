@@ -1020,7 +1020,7 @@ function render() {
 
 async function boot() {
   state = await invoke("load_state");
-  invoke("set_window_theme", { theme: state.config.theme });
+  await invoke("set_window_theme", { theme: state.config.theme });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
   narrow.addEventListener("change", render);
   window.addEventListener("focus", () => { refresh(); pollAgent(); });
@@ -1035,6 +1035,9 @@ async function boot() {
   }, true);
   setInterval(() => pollAgent(), 1000);
   render();
+  // The window is hidden until now. Asking for a size makes the browser lay the page out first.
+  document.body.getBoundingClientRect();
+  await invoke("page_ready");
 }
 
 boot();

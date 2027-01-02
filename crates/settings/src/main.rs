@@ -396,6 +396,25 @@ fn set_window_theme(window: tauri::WebviewWindow, theme: String) {
     let _ = window.set_theme(theme);
 }
 
+/// The window was already shown: it is done once, so that a late call never brings back one that was
+/// minimised since.
+static REVEALED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// How long the page may take to be drawn before the window is shown anyway.
+const REVEAL_LIMIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+fn reveal(window: &tauri::WebviewWindow) {
+    if !REVEALED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// The page is drawn, with its theme: now the window can be seen.
+#[tauri::command]
+fn page_ready(window: tauri::WebviewWindow) {
+    reveal(&window);
+}
+
 fn main() {
     sys::load_libraries_from_the_system_only();
     // One window per configuration: two would overwrite each other's changes. The second one
@@ -436,7 +455,8 @@ fn main() {
             quit_agent,
             close_to_tray,
             open_guide,
-            set_window_theme
+            set_window_theme,
+            page_ready
         ])
         .on_window_event(|window, event| {
             // Minimising asks the page, which knows whether something is still unsaved or half typed.
@@ -451,6 +471,8 @@ fn main() {
             // the browser engine keeps its own files next to the program too.
             let window = app.config().app.windows.first().ok_or("no window is configured")?;
             let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), window)?
+                // Seen only once its page is drawn: its background is translucent, and an empty one flickers.
+                .visible(false)
                 // The window shows its own page and nothing else: it never goes anywhere.
                 .on_navigation(|url| matches!(url.scheme(), "tauri" | "about") || url.host_str() == Some("tauri.localhost"));
             if config::is_portable() {
@@ -461,6 +483,11 @@ fn main() {
             if let Ok(hwnd) = built.hwnd() {
                 sys::mark_settings_window(hwnd.0 as isize, tag);
             }
+            // A page that fails to start must not leave a program running with no window.
+            std::thread::spawn(move || {
+                std::thread::sleep(REVEAL_LIMIT);
+                reveal(&built);
+            });
             Ok(())
         })
         .run(tauri::generate_context!())
