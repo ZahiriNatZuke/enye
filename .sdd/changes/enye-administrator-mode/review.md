@@ -9,8 +9,8 @@ for example "Judges: result-reviewer-1, result-reviewer-2". -->
 
 - Level: deep
 - Judges: adversarial-security-reviewer (clean context, finished code, commit 0ac3557 re-checked against faea6da), main-session
-- Security reviewer: personal-security-reviewer (the same adversarial pass: the change is a security mode)
-- Verdict: approved
+- Security reviewer: yes
+- Verdict: conforms-with-notes
 
 ## Specification comparison
 
@@ -32,7 +32,7 @@ for example "Judges: result-reviewer-1, result-reviewer-2". -->
 | REQ-014 | yes | installer check in CI | stricter after the review: the zip must already be in a protected folder |
 | REQ-015 | yes | review | guide page in both languages |
 | REQ-016 | yes | this file | |
-| REQ-017 | TBD | TBD | |
+| REQ-017 | yes | release verified as the earlier ones, plus the attestation of the installer | `v0.3.0` |
 | REQ-018 | yes | `ui-check`, CI | |
 | REQ-019 | yes | manual check | an earlier elevated version is offered to be replaced too |
 

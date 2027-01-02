@@ -99,7 +99,7 @@
   - Files or modules: `crates/core/src/config.rs` (`BarSize`), `crates/agent/src/bar.rs`, `crates/agent/src/app.rs`, `crates/settings/ui/`, `crates/agent/src/selftest.rs`, `scripts/ui-check.mjs`, `docs/wiki/`
   - Verification: unit test, self-test in the three modes, `ui-check`, design review of the new card
   - Depends on: none
-- [ ] T12 — Publish the fixes of T11 (REQ-013)
+- [x] T12 — Publish the fixes of T11 (REQ-013): they went out in 0.3.0, as the owner decided, with the administrator mode and the bar size
   - Files or modules: version files, `CHANGELOG.md`
   - Verification: as for 0.2.0
   - Depends on: T11 and the owner's decision: he asked for a single new version, and 0.2.0 is already out

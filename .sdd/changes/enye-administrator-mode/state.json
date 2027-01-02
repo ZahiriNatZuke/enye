@@ -4,9 +4,9 @@
   "title": "Enye can run as administrator without lending its rights",
   "mode": "standard",
   "traceability": "strict",
-  "status": "implementing",
+  "status": "closed",
   "createdAt": "2027-01-02T08:32:35.498Z",
-  "updatedAt": "2027-01-02T08:46:08.160Z",
+  "updatedAt": "2027-01-02T11:21:22.710Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -21,22 +21,22 @@
       "actor": "user"
     },
     "quality": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2027-01-02T11:19:19.632Z",
+      "evidence": "sdd check green; fmt, clippy -D warnings, tests (99+5), release build, self-test in three modes, ui-check 69 PASS, window-check, installer check: green locally and on both CI images (run 53287550434 on main)",
+      "actor": "user"
     },
     "conformance": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2027-01-02T11:20:31.009Z",
+      "evidence": "deep review: adversarial security reviewer with clean context, two passes on the finished code (9 findings, 18 hardening points, all fixed, review.md); manual check with elevation prompts on the owner's PC; release v0.3.0 verified",
+      "actor": "user"
     },
     "memory": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2027-01-02T11:21:22.474Z",
+      "evidence": "handoff.md written; durable decisions in the vault note projects/enye/overview.md (verified today) and a feedback memory on test coverage; no secrets or personal data",
+      "actor": "user"
     }
   },
   "history": [
@@ -97,6 +97,58 @@
       "to": "implementing",
       "at": "2027-01-02T08:46:08.160Z",
       "reason": "spec and plan gates approved"
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2027-01-02T11:19:19.376Z",
+      "reason": "implementation finished, released as v0.3.0"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2027-01-02T11:19:19.632Z",
+      "evidence": "sdd check green; fmt, clippy -D warnings, tests (99+5), release build, self-test in three modes, ui-check 69 PASS, window-check, installer check: green locally and on both CI images (run 53287550434 on main)",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2027-01-02T11:19:43.076Z",
+      "reason": "quality gate approved"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2027-01-02T11:20:31.009Z",
+      "evidence": "deep review: adversarial security reviewer with clean context, two passes on the finished code (9 findings, 18 hardening points, all fixed, review.md); manual check with elevation prompts on the owner's PC; release v0.3.0 verified",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2027-01-02T11:20:31.480Z",
+      "reason": "conformance approved, released as v0.3.0"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2027-01-02T11:21:22.474Z",
+      "evidence": "handoff.md written; durable decisions in the vault note projects/enye/overview.md (verified today) and a feedback memory on test coverage; no secrets or personal data",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2027-01-02T11:21:22.710Z",
+      "reason": "released as v0.3.0, verified, records complete"
     }
   ]
 }
