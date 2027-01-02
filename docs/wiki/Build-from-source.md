@@ -23,7 +23,7 @@ cargo fmt --all -- --check
 node scripts\check-repo.mjs
 cargo build --release --locked
 pwsh scripts\package.ps1     # dist\Enye with both programs
-pwsh scripts\install.ps1     # copies them to %LOCALAPPDATA%\Programs\Enye and starts Enye
+pwsh scripts\install.ps1     # copies them to %LOCALAPPDATA%\Programs\Enye, adds Enye to the Start menu and starts it
 pwsh scripts\install.ps1 -Uninstall
 ```
 
@@ -39,7 +39,7 @@ pwsh scripts\install.ps1 -Uninstall
 
 ## Testing the real thing
 
-The state machine is tested with a simulated keyboard (`cargo test`). Four more tools exercise the real programs:
+The state machine is tested with a simulated keyboard (`cargo test`). Five more tools exercise the real programs:
 
 - `enye.exe --selftest space` (or `arrows`) opens a small text box, types into it through the real keyboard hook and
   checks the result. It takes the keyboard focus for a few seconds and refuses to run while another Enye is active.
@@ -49,7 +49,10 @@ The state machine is tested with a simulated keyboard (`cargo test`). Four more 
   (light, dark, contrast theme and narrow window). `scripts/shots.mjs` retakes the screenshots of the README.
 - `scripts\gesture-test.ps1` does the gesture against the running Enye in real programs it opens itself (a browser
   page and its address bar, consoles, the Run box, the Explorer, the Start search, Notepad) and reads what ended up
-  written. Its header lists the cases.
+  written, and says where the bar opened. Its header lists the cases.
+- `scripts\install-check.ps1` runs the installer from start to finish in throwaway folders: a first install, an
+  update, a failure halfway and the uninstall. It closes any Enye that is running, so it is meant for the machine of
+  the automatic checks; anywhere else it asks for `-Here`.
 
 ## Releasing
 

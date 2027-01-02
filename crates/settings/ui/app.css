@@ -288,7 +288,8 @@ kbd {
   html, body { background: Canvas; }
   .card, .banner, .screen, .chip, kbd, .listbox { border-color: CanvasText; }
   .listbox { background: Canvas; box-shadow: none; }
-  .option.active { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .option[aria-selected="true"] { background: Canvas; }
+  .option.active, .option[aria-selected="true"].active { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .option[aria-selected="true"]::before { forced-color-adjust: none; background: Highlight; }
   .option[aria-selected="true"].active::before { background: HighlightText; }
   .dot.paused { background: CanvasText; }

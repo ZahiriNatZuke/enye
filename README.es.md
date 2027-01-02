@@ -15,13 +15,18 @@ y sin gastar procesador en reposo, y se aparta solo cuando hay un juego en prime
 - **Mantén una letra y pulsa Espacio** (o las flechas, o sigue manteniéndola): sale una barra con las variantes.
   Muévete con Espacio o las flechas y suelta la letra para escribir la elegida. `Esc` cancela.
 - **Teclear rápido no da sorpresas.** Si solo estabas escribiendo «n» y un espacio, sale exactamente eso y en ese orden.
+- **La barra donde la quieras.** En uno de nueve sitios de la pantalla o, si lo prefieres, justo encima de la línea en
+  la que escribes.
 - **Un modo juego que funciona.** Mientras hay un juego delante, Enye retira del todo su escucha del teclado. Reconoce
   los juegos que conoce Windows, lo instalado en las bibliotecas habituales (Steam, Epic, GOG, Xbox, Riot, Ubisoft, EA)
   y las aplicaciones y carpetas que añadas. En cualquier otro programa que tome la pantalla completa exclusiva, la
   barra simplemente no se abre.
 - **Tus propios caracteres.** Ocho conjuntos incluidos (español, portugués, francés, alemán, italiano, catalán, monedas
   y símbolos) y cualquier carácter que quieras añadir a cualquier tecla.
-- **Una ventana de configuración con el aspecto de Windows 11**, en español e inglés, clara y oscura.
+- **Una ventana de configuración con el aspecto de Windows 11**, en español e inglés, clara y oscura. Dice qué está
+  haciendo Enye y, cuando no funciona en un programa, por qué.
+- **Con icono o sin él.** El icono junto al reloj pausa, configura y cierra; si lo ocultas, Enye sigue funcionando y
+  abrirlo otra vez muestra la configuración.
 - **Privado por diseño.** El programa residente no usa la red, no se eleva y no registra lo que escribes.
 
 ## Cómo se ve
@@ -73,7 +78,7 @@ Los ejecutables no llevan firma Authenticode, así que SmartScreen puede avisar 
 cargo test --workspace --locked
 cargo build --release --locked      # target\release\enye.exe y enye-settings.exe
 pwsh scripts\package.ps1            # los reúne en dist\Enye
-pwsh scripts\install.ps1            # los copia a %LOCALAPPDATA%\Programs\Enye y arranca Enye
+pwsh scripts\install.ps1            # los copia a %LOCALAPPDATA%\Programs\Enye, añade Enye al menú Inicio y lo arranca
 ```
 
 Hace falta la versión de Rust indicada en `rust-toolchain.toml` y las herramientas de compilación de C++ de Visual
