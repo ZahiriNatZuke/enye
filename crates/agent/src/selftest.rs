@@ -332,6 +332,251 @@ fn open_text_box() -> (HWND, HWND) {
     }
 }
 
+/// A second window of this test, brought to the front: the "other program" of a change of window.
+fn other_window() -> HWND {
+    // SAFETY: a top-level EDIT control of our own, and a focus call on it.
+    unsafe {
+        let other = CreateWindowExW(
+            WS_EX_TOPMOST,
+            wide("EDIT").as_ptr(),
+            wide("").as_ptr(),
+            WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+            520,
+            60,
+            320,
+            90,
+            0,
+            0,
+            GetModuleHandleW(std::ptr::null()),
+            std::ptr::null(),
+        );
+        SetForegroundWindow(other);
+        other
+    }
+}
+
+fn window_text(window: HWND) -> String {
+    let mut buffer = [0u16; 64];
+    // SAFETY: buffer and length go together.
+    let len = unsafe { GetWindowTextW(window, buffer.as_mut_ptr(), buffer.len() as i32) };
+    String::from_utf16_lossy(&buffer[..len.max(0) as usize])
+}
+
+/// Whatever Enye sends goes to the window of the gesture, or nowhere: another window is brought
+/// to the front while a key waits to be sent again, and while the bar is open.
+fn window_change_cases(t: &mut Test, trigger: u32) {
+    for (name, wait_ms) in [("while a key waits to be sent again", 0u64), ("while the bar is open", 400)] {
+        if t.focus_lost {
+            return;
+        }
+        let before = app::held_back();
+        t.key(N, true);
+        t.key(trigger, true);
+        pump(wait_ms);
+        let other = other_window();
+        // SAFETY: plain query.
+        let in_front = unsafe { GetForegroundWindow() } == other;
+        if in_front {
+            // Typed only while a window of this test is in front. The hook answers inside these calls:
+            // the foreground is the other window and no notice of the change has been handled yet.
+            raw_key(N, false, 0);
+            raw_key(trigger, false, 0);
+        }
+        pump(150);
+        let (got_other, got_edit) = (window_text(other), t.text());
+        // SAFETY: closing our own window and giving the focus back to the test box.
+        unsafe {
+            DestroyWindow(other);
+            SetForegroundWindow(t.edit);
+        }
+        pump(150);
+        if !in_front {
+            println!("SKIP  another window comes to the front {name}: it did not take the focus");
+        } else {
+            let held_back = app::held_back() - before;
+            t.check(
+                &format!("another window comes to the front {name}: nothing is sent to it"),
+                got_other.is_empty() && got_edit == "n" && held_back >= 1,
+                format!("other window {got_other:?}, test box {got_edit:?}, groups held back {held_back}"),
+            );
+        }
+        // SAFETY: plain query.
+        if unsafe { GetForegroundWindow() } != t.edit {
+            t.focus_lost = true;
+        }
+        t.clear();
+    }
+}
+
+/// One line with what Windows says about the rights of this process: it tells, on any machine the
+/// test runs on, why it was judged to have or not to have more rights than the desktop.
+pub fn print_rights() {
+    let facts = enye_core::token::facts();
+    println!(
+        "INFO  rights: boundary {}, elevated {:?}, split token {:?}, integrity {:x?}, UI access {:?}, session's account {:?}, User Account Control off {:?}, desktop program {:?}",
+        enye_core::token::boundary(),
+        facts.own.elevated,
+        facts.own.full,
+        facts.own.integrity,
+        facts.own.ui_access,
+        facts.own.session_account,
+        facts.uac_off,
+        facts.desktop
+    );
+}
+
+/// The agent with every restriction on, as it runs with more rights than the desktop. Keys sent
+/// through Windows are injected keys and must do nothing; the gesture itself is delivered inside
+/// the process as keyboard keys.
+fn run_restricted() -> i32 {
+    print_rights();
+    let dir = std::env::temp_dir().join(format!("enye-selftest-{}", std::process::id()));
+    // A folder of its own, made before anything else: the one thing a restricted run writes, and
+    // only here, where there is no boundary.
+    let config = r#"{"trigger":"space","inputDelayMs":150,"sets":["es"],"sortByUsage":true,"gameMode":false,"atCaret":true,"custom":{"n":["C:\\x","ab","ṅ"]}}"#;
+    if std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::write(dir.join("config.json"), config))
+        .is_err()
+    {
+        println!("FAIL  could not write the test configuration");
+        return 1;
+    }
+    std::env::set_var("ENYE_CONFIG_DIR", &dir);
+    if let Err(error) = app::init(false) {
+        println!("FAIL  init: {error}");
+        return 1;
+    }
+    let (edit, previous) = open_text_box();
+    pump(250);
+    let mut t = Test {
+        edit,
+        focus_lost: false,
+        slowest_send_ms: 0,
+        failures: 0,
+    };
+    // SAFETY: plain query.
+    let focused = edit != 0 && unsafe { GetForegroundWindow() } == edit;
+    if focused {
+        let restricted = enye_core::config::restricted();
+        t.check("the restrictions are on", restricted, format!("{restricted}"));
+        println!("INFO  settings read while acting as a copy of this process's own token (there is no boundary here)");
+        let own = app::chars_of(N);
+        t.check(
+            "the settings arrive through the restricted read, with only one-letter own characters",
+            own.iter().any(|c| c == "ṅ") && own.iter().any(|c| c == "ñ") && !own.iter().any(|c| c.chars().count() > 1),
+            format!("{own:?}"),
+        );
+
+        // Keys sent through Windows: a program's keys. They reach the box as typed and Enye stays out.
+        t.key(N, true);
+        t.key(VK_SPACE, true);
+        pump(400);
+        let shown = bar::visible();
+        t.key(VK_SPACE, false);
+        t.key(N, false);
+        pump(150);
+        let (typed, triggers) = (t.text(), app::counts().triggers);
+        t.check(
+            "a gesture injected by a program opens no bar and changes nothing",
+            !shown && typed == "n " && triggers == 0,
+            format!("bar {shown}, text {typed:?}, triggers {triggers}"),
+        );
+        t.clear();
+
+        // The same gesture as keys of the keyboard. A key Enye lets through is typed into the box
+        // with Enye's own mark, as the keyboard would have typed it.
+        let keyboard = |t: &mut Test, vk: u32, down: bool| {
+            if !app::feed_key(vk, down) && !t.focus_lost {
+                raw_key(vk, down, TAG);
+            }
+        };
+        keyboard(&mut t, N, true);
+        keyboard(&mut t, VK_SPACE, true);
+        pump(400);
+        let shown = bar::visible();
+        t.check(
+            "the same gesture from the keyboard opens the bar",
+            shown,
+            format!("visible {shown}"),
+        );
+        // SAFETY: plain query by a NUL-terminated name.
+        let accessibility = unsafe { GetModuleHandleW(wide("oleacc.dll").as_ptr()) } != 0;
+        t.check(
+            "with the bar at the text cursor on, no other program is asked through accessibility",
+            !caret::started() && !accessibility,
+            format!("caret thread {}, accessibility library loaded {accessibility}", caret::started()),
+        );
+        keyboard(&mut t, VK_SPACE, false);
+        keyboard(&mut t, N, false);
+        // The person's own character comes first in the bar.
+        t.expect_text("and the pick is typed", "ṅ");
+
+        // An injected release of the letter the person holds must not end the gesture.
+        keyboard(&mut t, N, true);
+        keyboard(&mut t, VK_SPACE, true);
+        pump(400);
+        t.key(N, false);
+        pump(250);
+        let still = bar::visible();
+        t.check(
+            "an injected release of the held letter does not close the bar",
+            still,
+            format!("visible {still}"),
+        );
+        keyboard(&mut t, VK_SPACE, false);
+        keyboard(&mut t, N, false);
+        t.expect_text("and the gesture ends when the keyboard says so", "ṅ");
+
+        // Nothing on disk: the picks are counted ("sort by usage" is on) and never saved, and a
+        // damaged settings file is left where it is.
+        pump(3600);
+        let saved = dir.join("usage.json").exists();
+        let damaged = std::fs::write(dir.join("config.json"), "{ not json").is_ok() && enye_core::sys::notify_agent();
+        pump(2600);
+        let renamed = dir.join("config.json.bad").exists();
+        let files: Vec<String> = std::fs::read_dir(&dir)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        t.check(
+            "nothing is written, renamed or removed in the settings folder",
+            !saved && damaged && !renamed && files == ["config.json"],
+            format!("usage.json {saved}, config.json.bad {renamed}, folder {files:?}"),
+        );
+
+        // A reload goes through the same restricted read.
+        let changed = r#"{"trigger":"space","inputDelayMs":150,"sets":["es"],"gameMode":false,"custom":{"n":["ǹ","x"]}}"#;
+        let written = std::fs::write(dir.join("config.json"), changed).is_ok() && enye_core::sys::notify_agent();
+        pump(2600);
+        let own = app::chars_of(N);
+        t.check(
+            "saved settings are read again, restricted as before",
+            written && own.iter().any(|c| c == "ǹ") && !own.iter().any(|c| c == "x" || c == "ṅ"),
+            format!("{own:?}"),
+        );
+    }
+    // SAFETY: restoring the focus and closing our own windows.
+    unsafe {
+        if previous != 0 {
+            SetForegroundWindow(previous);
+        }
+        DestroyWindow(edit);
+    }
+    app::quit();
+    pump(50);
+    let _ = std::fs::remove_dir_all(&dir);
+    if !focused || t.focus_lost {
+        println!("SKIP  the test window did not keep the keyboard focus; nothing else was typed");
+        return 2;
+    }
+    println!("{}", if t.failures == 0 { "RESULT ok" } else { "RESULT failed" });
+    i32::from(t.failures != 0)
+}
+
 fn watchdog() {
     // If anything blocks, leave: a stuck process must not keep a keyboard hook alive.
     std::thread::spawn(|| {
@@ -398,8 +643,12 @@ pub fn run(mode: Option<&str>) -> i32 {
         println!("SKIP  an Enye agent is running; close it first with `enye --quit`");
         return 2;
     }
+    if mode == Some("restricted") {
+        return run_restricted();
+    }
     let space = mode == Some("space");
     let trigger = if space { VK_SPACE } else { VK_RIGHT };
+    print_rights();
 
     let layout = layout_errors();
     for error in &layout {
@@ -537,6 +786,8 @@ pub fn run(mode: Option<&str>) -> i32 {
         t.key(N, false);
         t.check("escape during the wait cancels", closed, format!("bar hidden {closed}"));
         t.expect_text("escape during the wait types nothing else", "n");
+
+        window_change_cases(&mut t, trigger);
 
         caret_cases(&mut t, &dir, trigger, space);
 

@@ -11,7 +11,7 @@ use crate::keys::key_from_name;
 use crate::tables::set_exists;
 
 pub const CONFIG_FILE: &str = "config.json";
-const MAX_FILE_BYTES: u64 = 1024 * 1024;
+pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_LIST: usize = 200;
 const MAX_CUSTOM_PER_KEY: usize = 24;
 const MAX_CUSTOM_CHARS: usize = 8;
@@ -171,6 +171,22 @@ fn clean_list(list: &mut Vec<String>) {
 
 impl Config {
     /// Brings every field into its valid range. Applied to anything read from disk or from the UI.
+    /// The settings a restricted Enye works with (see `rights`): of "My characters" only what
+    /// cannot be turned into typed commands stays. An entry is kept when it, its upper-case form
+    /// as the bar makes it and its lower-case form are each one letter outside ASCII; a program
+    /// that rewrote the settings file gets to choose among letters, never to write a word.
+    pub fn for_restricted(mut self) -> Self {
+        let one_letter = |text: &str| {
+            let mut chars = text.chars();
+            matches!((chars.next(), chars.next()), (Some(c), None) if c.is_alphabetic() && !c.is_ascii())
+        };
+        for entries in self.custom.values_mut() {
+            entries.retain(|entry| one_letter(entry) && one_letter(&crate::tables::upper(entry)) && one_letter(&entry.to_lowercase()));
+        }
+        self.custom.retain(|_, entries| !entries.is_empty());
+        self
+    }
+
     pub fn sanitize(mut self) -> Self {
         self.version = 1;
         // In steps of 10 ms, as the sliders of the window show them.
@@ -325,7 +341,41 @@ fn decode(bytes: &[u8]) -> String {
 
 /// Reads the configuration. Only a file that was read and is not a configuration is set aside;
 /// one that could not be read is left where it is, and the caller keeps what it had.
+/// On while this process has more rights than the programs of the desktop (see `rights`), and in
+/// the self-test that exercises that mode. It can be turned on and never off. Here it means:
+/// nothing is written, renamed or removed in the settings folder, which any program of the user
+/// can point somewhere else.
+static RESTRICTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn restrict() {
+    RESTRICTED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn restricted() -> bool {
+    RESTRICTED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The settings as read by a restricted Enye: from bytes somebody else read with the rights of
+/// the desktop, never renaming a damaged file, and with what a restricted Enye may not type
+/// taken out (`Config::for_restricted`).
+pub fn load_restricted(read: io::Result<Vec<u8>>) -> (Config, LoadStatus) {
+    let (config, status) = match read {
+        Ok(bytes) => match Config::from_json(&decode(&bytes)) {
+            Ok(config) => (config, LoadStatus::Loaded),
+            Err(_) => (Config::default(), LoadStatus::Invalid),
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => (Config::default(), LoadStatus::Missing),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => (Config::default(), LoadStatus::Invalid),
+        Err(_) => (Config::default(), LoadStatus::Unreadable),
+    };
+    (config.for_restricted(), status)
+}
+
 pub fn load(dir: &Path) -> (Config, LoadStatus) {
+    load_as(dir, restricted())
+}
+
+fn load_as(dir: &Path, read_only: bool) -> (Config, LoadStatus) {
     let path = dir.join(CONFIG_FILE);
     let text = match read_text(&path, MAX_FILE_BYTES) {
         Ok(text) => text,
@@ -336,7 +386,9 @@ pub fn load(dir: &Path) -> (Config, LoadStatus) {
     match Config::from_json(&text) {
         Ok(cfg) => (cfg, LoadStatus::Loaded),
         Err(_) => {
-            let _ = fs::rename(&path, dir.join("config.json.bad"));
+            if !read_only {
+                let _ = fs::rename(&path, dir.join("config.json.bad"));
+            }
             (Config::default(), LoadStatus::Invalid)
         }
     }
@@ -355,6 +407,16 @@ pub fn reset_pending(dir: &Path) -> bool {
 
 /// Writes a file through a temporary one so a crash never leaves it half written.
 pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
+    write_as(path, text, restricted())
+}
+
+fn write_as(path: &Path, text: &str, read_only: bool) -> io::Result<()> {
+    if read_only {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "running as administrator: nothing is written",
+        ));
+    }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -557,5 +619,65 @@ mod tests {
         let cfg = Config::from_json(r#"{"inputDelayMs":"fast","showDescription":true}"#).unwrap();
         assert_eq!(cfg.input_delay_ms, 300);
         assert!(cfg.show_description);
+    }
+
+    #[test]
+    fn as_administrator_nothing_is_written_renamed_or_created() {
+        let dir = temp_dir("read-only");
+        fs::write(dir.join(CONFIG_FILE), "{ not json").unwrap();
+        let (cfg, status) = load_as(&dir, true);
+        assert_eq!(status, LoadStatus::Invalid);
+        assert_eq!(cfg, Config::default());
+        assert!(dir.join(CONFIG_FILE).exists(), "the damaged file stays where it is");
+        assert!(!dir.join("config.json.bad").exists());
+        let missing = dir.join("not-there").join(CONFIG_FILE);
+        assert!(write_as(&missing, "{}", true).is_err());
+        assert!(!dir.join("not-there").exists(), "no folder is made either");
+        assert!(write_as(&dir.join("other.json"), "{}", true).is_err());
+        assert!(!dir.join("other.json").exists() && !dir.join("other.tmp").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn restricted_keeps_of_my_characters_only_single_letters_that_stay_single() {
+        let json = r#"{"custom":{"a":["ā","C:\\a\\b","ab","ß","ﬃ","ﬁ","ı","ſ","ñ","é"],"n":["&","1","€","ǌ","ŉ"],"z":["ž"]}}"#;
+        let config = Config::from_json(json).unwrap().for_restricted();
+        assert_eq!(
+            config.custom.get("a").unwrap(),
+            &["ā", "ß", "ñ", "é"],
+            "letters whose other case is one letter too"
+        );
+        assert_eq!(
+            config.custom.get("n").unwrap(),
+            &["ǌ"],
+            "no symbols, digits or letters that upper-case into two"
+        );
+        assert_eq!(config.custom.get("z").unwrap(), &["ž"]);
+        let emptied = Config::from_json(r#"{"custom":{"a":["abc"]}}"#).unwrap().for_restricted();
+        assert!(emptied.custom.is_empty(), "a key left with nothing goes away");
+    }
+
+    #[test]
+    fn a_restricted_load_takes_bytes_and_touches_no_file() {
+        let (config, status) = load_restricted(Ok(br#"{"trigger":"both","custom":{"a":["rm -rf"]}}"#.to_vec()));
+        assert_eq!((config.trigger, status), (Trigger::Both, LoadStatus::Loaded));
+        assert!(config.custom.is_empty());
+        assert_eq!(load_restricted(Ok(b"{ not json".to_vec())).1, LoadStatus::Invalid);
+        assert_eq!(
+            load_restricted(Err(io::Error::new(io::ErrorKind::NotFound, "x"))).1,
+            LoadStatus::Missing
+        );
+        assert_eq!(
+            load_restricted(Err(io::Error::new(io::ErrorKind::InvalidData, "too big"))).1,
+            LoadStatus::Invalid
+        );
+        assert_eq!(
+            load_restricted(Err(io::Error::new(io::ErrorKind::TimedOut, "x"))).1,
+            LoadStatus::Unreadable
+        );
+        assert_eq!(
+            load_restricted(Err(io::Error::new(io::ErrorKind::Unsupported, "x"))).0,
+            Config::default()
+        );
     }
 }

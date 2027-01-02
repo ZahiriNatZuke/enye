@@ -73,3 +73,92 @@ mod tests {
         assert_eq!(key_from_name("enter"), None);
     }
 }
+
+/// Which keys are held, as Enye itself saw them come from the keyboard.
+///
+/// A restricted Enye (see `rights`) does not ask Windows which keys are down: that answer follows
+/// the keys a program injects, and a program without rights could "release" the letter the person
+/// is holding, or "hold" Shift, to steer what Enye sends. This table follows only the key events
+/// that were not injected.
+pub struct Physical {
+    down: [bool; 256],
+}
+
+impl Default for Physical {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Physical {
+    pub const fn new() -> Self {
+        Physical { down: [false; 256] }
+    }
+
+    /// Records a key event. An injected one changes nothing.
+    pub fn event(&mut self, vk: u32, down: bool, injected: bool) {
+        if !injected {
+            if let Some(slot) = self.down.get_mut(vk as usize) {
+                *slot = down;
+            }
+        }
+    }
+
+    /// Whether the key is held. Shift, Ctrl and Alt answer for either of their two keys, as the
+    /// keyboard reports them by side.
+    pub fn is_down(&self, vk: u32) -> bool {
+        let one = |vk: u32| self.down.get(vk as usize).copied().unwrap_or(false);
+        match vk {
+            VK_SHIFT => one(VK_SHIFT) || one(VK_LSHIFT) || one(VK_RSHIFT),
+            VK_CONTROL => one(VK_CONTROL) || one(0xA2) || one(0xA3),
+            VK_MENU => one(VK_MENU) || one(0xA4) || one(0xA5),
+            _ => one(vk),
+        }
+    }
+
+    /// Forgets everything: for when keys may have been released where Enye could not see (another
+    /// desktop took the keyboard, or the hook was away).
+    pub fn clear(&mut self) {
+        self.down = [false; 256];
+    }
+}
+
+#[cfg(test)]
+mod physical_tests {
+    use super::*;
+
+    #[test]
+    fn only_keys_of_the_keyboard_are_recorded() {
+        let mut keys = Physical::new();
+        keys.event(0x4E, true, false);
+        assert!(keys.is_down(0x4E));
+        keys.event(0x4E, false, true);
+        assert!(keys.is_down(0x4E), "an injected release does not release the key the person holds");
+        keys.event(VK_LSHIFT, true, true);
+        assert!(!keys.is_down(VK_SHIFT), "an injected Shift is not held");
+        keys.event(0x4E, false, false);
+        assert!(!keys.is_down(0x4E));
+        keys.event(0x1_0000, true, false);
+        assert!(!keys.is_down(0x1_0000), "a code out of range is ignored");
+    }
+
+    #[test]
+    fn shift_ctrl_and_alt_answer_for_either_side() {
+        let mut keys = Physical::new();
+        keys.event(VK_RSHIFT, true, false);
+        keys.event(0xA2, true, false);
+        keys.event(0xA5, true, false);
+        assert!(keys.is_down(VK_SHIFT) && keys.is_down(VK_CONTROL) && keys.is_down(VK_MENU));
+        keys.event(VK_RSHIFT, false, false);
+        assert!(!keys.is_down(VK_SHIFT));
+    }
+
+    #[test]
+    fn a_key_released_while_the_hook_was_away_does_not_stay_held() {
+        let mut keys = Physical::new();
+        keys.event(0xA2, true, false);
+        // The hook is removed (an excluded program comes to the front) and Ctrl is released there.
+        keys.clear();
+        assert!(!keys.is_down(VK_CONTROL));
+    }
+}

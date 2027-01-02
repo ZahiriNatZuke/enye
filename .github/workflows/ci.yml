@@ -44,7 +44,7 @@ jobs:
       - name: Install cargo-deny
         uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
-          tool: cargo-deny
+          tool: cargo-deny@0.22.2
 
       - name: Dependency policy (advisories, licences, sources, bans)
         run: cargo deny check advisories licenses sources bans
@@ -85,7 +85,8 @@ jobs:
           $env:ENYE_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'enye-selftest'
           New-Item -ItemType Directory -Force $env:ENYE_CONFIG_DIR | Out-Null
           $failed = $false
-          foreach ($mode in 'space', 'arrows') {
+          # "restricted" is the agent as it runs as administrator: keys sent by programs ignored, nothing written.
+          foreach ($mode in 'space', 'arrows', 'restricted') {
             "== $mode"
             & target\release\enye.exe --selftest $mode | Out-Host
             if ($LASTEXITCODE -ne 0) { $failed = $true }

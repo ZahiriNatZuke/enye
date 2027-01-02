@@ -77,7 +77,16 @@ pub fn system(front: HWND) -> Option<Rect> {
 
 /// Asks the worker for the caret of these windows. Returns at once; the answer, if any, arrives as
 /// `message` posted to `reply_to` and is read with `take_answer`.
+/// Whether the second thread was ever started (self-test).
+pub fn started() -> bool {
+    STARTED.load(Ordering::Relaxed)
+}
+
 pub fn ask(gesture: u32, front: HWND, reply_to: HWND, message: u32) {
+    // A restricted Enye takes nothing from another program through accessibility.
+    if enye_core::config::restricted() {
+        return;
+    }
     let (focus, active) = focus_windows(front);
     let Ok(mut pending) = PENDING.lock() else {
         return;
@@ -101,6 +110,9 @@ pub fn ask(gesture: u32, front: HWND, reply_to: HWND, message: u32) {
 /// The thread is never joined: it may be waiting for a program that does not answer, and closing
 /// Enye must not wait for that.
 pub fn start() -> bool {
+    if enye_core::config::restricted() {
+        return false;
+    }
     if STARTED.swap(true, Ordering::Relaxed) {
         return true;
     }

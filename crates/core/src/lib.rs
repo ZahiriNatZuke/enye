@@ -7,12 +7,15 @@ pub mod import;
 pub mod keys;
 pub mod machine;
 pub mod place;
+pub mod rights;
 pub mod status;
 pub mod tables;
 pub mod usage;
 
 #[cfg(windows)]
 pub mod sys;
+#[cfg(windows)]
+pub mod token;
 
 /// Window class of the resident agent; the settings window uses it to find the agent.
 pub const AGENT_WINDOW_CLASS: &str = "EnyeAgentWindow";

@@ -56,6 +56,65 @@ try {
 
     $said = Install 'Uninstall'
     Check 'uninstalling removes the program, what it kept aside and the Start menu entry' (-not (Test-Path $target) -and -not (Test-Path "$target.previous") -and -not (Test-Path "$target.new") -and -not (Test-Path (Join-Path $menu 'Enye.lnk'))) $said
+
+    # The copy that is to be run as administrator: from the release zip into Program Files. It writes in the real
+    # Program Files, so it runs only on the CI machine, which is an administrator and is thrown away afterwards.
+    & (Join-Path $downloaded 'enye.exe') --check-folder | Out-Null
+    Check 'a copy outside Program Files says it is not protected' ($LASTEXITCODE -eq 1) "exit code $LASTEXITCODE"
+    $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if (-not $env:CI -or -not $admin) {
+        'SKIP  the install for all users: it is checked only in CI, as administrator'
+    }
+    else {
+        $programFiles = [Environment]::GetFolderPath('ProgramFiles')
+        $all = Join-Path $programFiles 'Enye'
+        $allLink = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Enye.lnk'
+        function InstallAll([hashtable]$named) {
+            $said = pwsh -NoProfile -Command {
+                param($installer, $named)
+                try { & $installer -AllUsers @named 2>&1 | Out-String } catch { "THREW: $($_.Exception.Message)" }
+            } -args $installer, $named
+            ($said | Out-String).Trim()
+        }
+        function Leftovers { @(Get-ChildItem -LiteralPath $programFiles -Directory | Where-Object { $_.Name -like 'Enye.installing-*' -or $_.Name -like 'Enye.replaced-*' }).Count }
+        # The release zip: a folder with the two programs and the marker of the portable copy.
+        $packed = Join-Path $root 'packed\Enye'
+        New-Item -ItemType Directory -Force $packed | Out-Null
+        Copy-Item (Join-Path $downloaded 'enye.exe'), (Join-Path $downloaded 'enye-settings.exe') $packed
+        Set-Content (Join-Path $packed 'portable') ''
+        $zip = Join-Path $root 'Enye-check-portable-x64.zip'
+        Compress-Archive -Path $packed -DestinationPath $zip
+        $sum = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+
+        $said = InstallAll @{ Zip = $zip; Sha256 = ('0' * 64) }
+        Check 'for all users: a zip that is not the one of the given SHA-256 is not installed' (-not (Test-Path $all) -and $said -match 'Nothing was installed' -and (Leftovers) -eq 0) $said
+
+        $said = InstallAll @{ Zip = $zip; Sha256 = $sum }
+        $files = @(Get-ChildItem -LiteralPath $all -ErrorAction SilentlyContinue | ForEach-Object Name) -join ','
+        Check 'for all users: the two programs land in Program Files, and nothing else' ($files -eq 'enye-settings.exe,enye.exe' -and (Leftovers) -eq 0) "$files | $said"
+        & "$all\enye.exe" --check-folder | Out-Null
+        Check 'for all users: the installed copy says only administrators can change it' ($LASTEXITCODE -eq 0) "exit code $LASTEXITCODE"
+        $owner = (Get-Acl -LiteralPath "$all\enye.exe").GetOwner([Security.Principal.SecurityIdentifier]).Value
+        Check 'for all users: the copy belongs to the administrators group' ($owner -eq 'S-1-5-32-544') $owner
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut($allLink)
+        Check 'for all users: the Start menu entry is the one of every user' ((Test-Path $allLink) -and $link.TargetPath -eq "$all\enye.exe" -and $link.Arguments -eq '--open') "$($link.TargetPath) $($link.Arguments)"
+        Check 'for all users: Enye was not started' (-not (Get-Process enye -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$all\*" }))
+
+        # An update while that copy runs: it is asked to leave, by itself, and no previous version is kept.
+        Start-Process "$all\enye.exe"; Start-Sleep -Milliseconds 1500
+        $ran = [bool](Get-Process enye -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$all\*" })
+        Set-Content "$all\from-before.txt" 'the program that was installed'
+        $said = InstallAll @{ Zip = $zip; Sha256 = $sum }
+        Check 'for all users: an update closes the installed copy and keeps nothing of the previous one' ($ran -and -not (Test-Path "$all\from-before.txt") -and (Test-Path "$all\enye.exe") -and (Leftovers) -eq 0 -and -not (Get-Process enye -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$all\*" })) "ran before $ran | $said"
+
+        Set-Content "$all\from-before.txt" 'the program that is in use'
+        $held = [System.IO.File]::Open("$all\enye.exe", 'Open', 'Read', 'Read')
+        try { $said = InstallAll @{ Zip = $zip; Sha256 = $sum } } finally { $held.Close() }
+        Check 'for all users: a failure halfway leaves the previous program in place' ((Test-Path "$all\from-before.txt") -and (Test-Path "$all\enye.exe") -and $said -match 'THREW' -and (Leftovers) -eq 0) $said
+
+        $said = InstallAll @{ Uninstall = $true }
+        Check 'for all users: uninstalling removes the program and its Start menu entry' (-not (Test-Path $all) -and -not (Test-Path $allLink)) $said
+    }
 }
 finally {
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
