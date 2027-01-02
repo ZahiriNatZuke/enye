@@ -261,6 +261,28 @@ pub fn agent_running() -> bool {
     unsafe { FindWindowW(wide(AGENT_WINDOW_CLASS).as_ptr(), std::ptr::null()) != 0 }
 }
 
+/// What the running agent says about itself. It reads the title of the agent's window, which sends
+/// that window no message: this never waits for the agent.
+pub fn agent_status() -> crate::status::Agent {
+    let mut title = [0u16; 256];
+    // SAFETY: the buffer and its length go together; the class name is NUL-terminated.
+    let found = unsafe {
+        let hwnd = FindWindowW(wide(AGENT_WINDOW_CLASS).as_ptr(), std::ptr::null());
+        (hwnd != 0).then(|| GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32))
+    };
+    let text = found.map(|len| String::from_utf16_lossy(&title[..len.clamp(0, title.len() as i32) as usize]));
+    crate::status::read(text.as_deref())
+}
+
+/// Posts a command (`CMD_*`) to the running agent. Returns whether an agent was found.
+pub fn agent_command(command: usize) -> bool {
+    // SAFETY: plain values; the class name is NUL-terminated.
+    unsafe {
+        let hwnd = FindWindowW(wide(AGENT_WINDOW_CLASS).as_ptr(), std::ptr::null());
+        hwnd != 0 && PostMessageW(hwnd, crate::MSG_COMMAND, command, 0) != 0
+    }
+}
+
 /// The command stored in the Run key of the current user, if any.
 pub fn startup_command() -> Option<String> {
     read_string(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE)
