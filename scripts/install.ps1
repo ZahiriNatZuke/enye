@@ -118,10 +118,12 @@ if ($AllUsers) {
         if (-not (Close-Installed)) { throw "Enye is running from $target and did not close. Exit it from its icon and run this again. Nothing was installed." }
         if (Test-Path -LiteralPath $target) {
             $aside = $programFiles + '\Enye.replaced-' + [guid]::NewGuid().ToString('N')
-            Move-Item -LiteralPath $target -Destination $aside
+            # A rename, which happens whole or not at all. Move-Item would copy and delete when it cannot rename,
+            # and leave the folder half moved.
+            [System.IO.Directory]::Move($target, $aside)
             $replaced = $aside
         }
-        Move-Item -LiteralPath $new -Destination $target
+        [System.IO.Directory]::Move($new, $target)
         $placed = $true
         # Owned by the administrators group, whoever the administrator running this is.
         & $icacls $target /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
@@ -131,7 +133,7 @@ if ($AllUsers) {
     catch {
         # Back to what there was: the new copy goes, if it got there, and the previous one returns to its place.
         if ($placed) { try { Remove-Item -LiteralPath $target -Recurse -Force } catch { } }
-        if ($replaced -and -not (Test-Path -LiteralPath $target)) { try { Move-Item -LiteralPath $replaced -Destination $target } catch { } }
+        if ($replaced -and -not (Test-Path -LiteralPath $target)) { try { [System.IO.Directory]::Move($replaced, $target) } catch { } }
         if ($replaced -and (Test-Path -LiteralPath $replaced)) { Write-Warning "The previous Enye could not be put back: it is in $replaced." }
         throw
     }
