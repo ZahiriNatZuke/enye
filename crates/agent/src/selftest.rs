@@ -15,9 +15,12 @@ const E: u32 = 0x45;
 const X: u32 = 0x58;
 const U: u32 = 0x55;
 const UNASSIGNED_KEY: u32 = 0xE8;
-const WATCHDOG_SECS: u64 = 30;
+const WATCHDOG_SECS: u64 = 60;
 
 struct Test {
+    /// Keys are handed to Enye as the keyboard would deliver them, instead of being sent through
+    /// Windows: the only way to drive an Enye that ignores keys sent by programs.
+    fed: bool,
     edit: HWND,
     focus_lost: bool,
     slowest_send_ms: u64,
@@ -74,7 +77,12 @@ impl Test {
             return;
         }
         let start = now();
-        if raw_key(vk, down, 0) != 1 {
+        if self.fed {
+            // What Enye lets through is typed with Enye's own mark, as the keyboard would have typed it.
+            if !app::feed_key(vk, down) {
+                raw_key(vk, down, TAG);
+            }
+        } else if raw_key(vk, down, 0) != 1 {
             self.failures += 1;
             println!("FAIL  SendInput rejected a key");
         }
@@ -83,6 +91,15 @@ impl Test {
             println!("NOTE  key {vk:#04x} {} took {took} ms", if down { "down" } else { "up" });
         }
         self.slowest_send_ms = self.slowest_send_ms.max(took);
+    }
+
+    /// A key-up delivered whatever window is in front. Only for key-ups: they type nothing.
+    fn release_anywhere(&mut self, vk: u32) {
+        if !self.fed {
+            raw_key(vk, false, 0);
+        } else if !app::feed_key(vk, false) {
+            raw_key(vk, false, TAG);
+        }
     }
 
     fn text(&self) -> String {
@@ -332,6 +349,200 @@ fn open_text_box() -> (HWND, HWND) {
     }
 }
 
+/// Saves new settings the way the settings window does and waits for Enye to take them. A
+/// restricted Enye reads them on another thread, with the rights of the desktop.
+fn reconfigure(t: &mut Test, dir: &std::path::Path, settings: &str) {
+    let saved = std::fs::write(dir.join("config.json"), settings).is_ok() && enye_core::sys::notify_agent();
+    if !saved {
+        t.failures += 1;
+        println!("FAIL  the test settings could not be saved");
+    }
+    pump(if t.fed { 2600 } else { 200 });
+    t.clear();
+}
+
+/// Every gesture with one activation key (`trigger`): what the person types and what must arrive.
+fn battery(t: &mut Test, dir: &std::path::Path, trigger: u32, space: bool) {
+    t.key(N, true);
+    t.key(trigger, true);
+    pump(400);
+    let shown = bar::visible();
+    t.check("bar appears after the delay", shown, format!("visible {shown}"));
+    t.key(trigger, false);
+    t.key(N, false);
+    let hidden = !bar::visible();
+    t.check("bar closes on release", hidden, format!("hidden {hidden}"));
+    t.expect_text("letter + trigger inserts the accent", "ñ");
+
+    t.key(N, true);
+    t.key(trigger, true);
+    t.key(N, false);
+    t.key(trigger, false);
+    t.expect_text("false start keeps what was typed", if space { "n " } else { "n" });
+
+    t.key(N, true);
+    t.key(trigger, true);
+    t.key(E, true);
+    t.key(N, false);
+    t.key(trigger, false);
+    t.key(E, false);
+    t.expect_text("fast rollover keeps the order", if space { "n e" } else { "ne" });
+
+    if !space {
+        // The left arrow must land between the two letters: "n", caret left, "e" gives "en".
+        t.key(N, true);
+        t.key(VK_LEFT, true);
+        t.key(E, true);
+        t.key(N, false);
+        t.key(VK_LEFT, false);
+        t.key(E, false);
+        t.expect_text("a swallowed key is sent again in its place", "en");
+    }
+
+    t.key(VK_LSHIFT, true);
+    t.key(N, true);
+    t.key(trigger, true);
+    pump(400);
+    t.key(trigger, false);
+    t.key(N, false);
+    t.key(VK_LSHIFT, false);
+    t.expect_text("shift gives the uppercase accent", "Ñ");
+
+    t.key(N, true);
+    t.key(trigger, true);
+    pump(400);
+    t.key(VK_ESCAPE, true);
+    t.key(VK_ESCAPE, false);
+    t.key(trigger, false);
+    t.key(N, false);
+    t.expect_text("escape keeps the plain letter", "n");
+
+    t.key(N, true);
+    t.key(trigger, true);
+    pump(400);
+    t.key(X, true);
+    t.key(X, false);
+    t.key(trigger, false);
+    t.key(N, false);
+    t.expect_text("another key inserts the selection first", "ñx");
+
+    // Holding the letter a little too long repeats it; all the copies are replaced.
+    t.key(N, true);
+    t.key(N, true);
+    t.key(N, true);
+    t.key(trigger, true);
+    pump(400);
+    t.key(trigger, false);
+    t.key(N, false);
+    t.expect_text("the repeats of a held letter are replaced too", "ñ");
+
+    // A second tap before the bar is up is already a step through the choices, not typing.
+    t.key(U, true);
+    t.key(trigger, true);
+    t.key(trigger, false);
+    t.key(trigger, true);
+    pump(400);
+    t.key(trigger, false);
+    t.key(U, false);
+    // Both triggers start at the first choice ("start from the left" is on by default) and step to the second.
+    t.expect_text("a second tap before the bar opens moves the selection", "ü");
+
+    t.key(N, true);
+    t.key(trigger, true);
+    t.key(VK_ESCAPE, true);
+    t.key(VK_ESCAPE, false);
+    pump(400);
+    let closed = !bar::visible();
+    t.key(trigger, false);
+    t.key(N, false);
+    t.check("escape during the wait cancels", closed, format!("bar hidden {closed}"));
+    t.expect_text("escape during the wait types nothing else", "n");
+
+    window_change_cases(t, trigger);
+
+    // Following the text cursor through accessibility is what a restricted Enye never does.
+    if !t.fed {
+        caret_cases(t, dir, trigger, space);
+    }
+
+    // A box that completes what is typed leaves its suggestion selected after the letter: here
+    // `C:\u` becomes `C:\users` with `sers` selected. A lone backspace would only remove `sers`.
+    if complete_paths(t.edit) {
+        const EM_SETSEL: u32 = 0x00B1;
+        // SAFETY: our own window.
+        unsafe {
+            SetWindowTextW(t.edit, wide("C:\\").as_ptr());
+            PostMessageW(t.edit, EM_SETSEL, 3, 3);
+        }
+        pump(80);
+        t.key(U, true);
+        t.key(trigger, true);
+        pump(700);
+        let offered = t.text();
+        t.key(trigger, false);
+        t.key(U, false);
+        if offered.chars().count() > 4 {
+            t.expect_text("a box that completes what is typed gets one character", "C:\\ú");
+        } else {
+            println!("SKIP  the text box did not complete the path: it read {offered:?}");
+            t.clear();
+        }
+    } else {
+        println!("SKIP  this Windows could not make the text box complete paths");
+    }
+}
+
+/// The other two ways to open the bar: "just hold the letter" and "Space or arrows".
+fn other_trigger_cases(t: &mut Test, dir: &std::path::Path) {
+    reconfigure(
+        t,
+        dir,
+        r#"{"trigger":"hold","holdDelayMs":300,"inputDelayMs":150,"sets":["es"],"sortByUsage":false,"gameMode":false}"#,
+    );
+    t.key(N, true);
+    // The keyboard repeats a key that is held.
+    for _ in 0..6 {
+        pump(40);
+        t.key(N, true);
+    }
+    pump(350);
+    let shown = bar::visible();
+    t.check("just hold the letter: the bar opens by itself", shown, format!("visible {shown}"));
+    t.key(VK_RIGHT, true);
+    t.key(VK_RIGHT, false);
+    t.key(N, false);
+    t.expect_text("just hold the letter: the choice replaces the letter", "ñ");
+
+    t.key(N, true);
+    pump(30);
+    t.key(N, false);
+    pump(450);
+    let quiet = !bar::visible();
+    t.check("just hold the letter: a tap opens nothing", quiet, format!("bar hidden {quiet}"));
+    t.expect_text("just hold the letter: a tap types the letter", "n");
+
+    t.key(N, true);
+    pump(500);
+    t.key(N, false);
+    t.expect_text("just hold the letter: released without choosing, the letter stays", "n");
+
+    reconfigure(
+        t,
+        dir,
+        r#"{"trigger":"both","inputDelayMs":150,"sets":["es"],"sortByUsage":false,"gameMode":false}"#,
+    );
+    for (name, key) in [("Space", VK_SPACE), ("an arrow", VK_RIGHT)] {
+        t.key(N, true);
+        t.key(key, true);
+        pump(400);
+        let shown = bar::visible();
+        t.key(key, false);
+        t.key(N, false);
+        t.check(&format!("Space or arrows: {name} opens the bar"), shown, format!("visible {shown}"));
+        t.expect_text(&format!("Space or arrows: {name} inserts the accent"), "ñ");
+    }
+}
+
 /// A second window of this test, brought to the front: the "other program" of a change of window.
 fn other_window() -> HWND {
     // SAFETY: a top-level EDIT control of our own, and a focus call on it.
@@ -379,8 +590,8 @@ fn window_change_cases(t: &mut Test, trigger: u32) {
         if in_front {
             // Typed only while a window of this test is in front. The hook answers inside these calls:
             // the foreground is the other window and no notice of the change has been handled yet.
-            raw_key(N, false, 0);
-            raw_key(trigger, false, 0);
+            t.release_anywhere(N);
+            t.release_anywhere(trigger);
         }
         pump(150);
         let (got_other, got_edit) = (window_text(other), t.text());
@@ -450,6 +661,7 @@ fn run_restricted() -> i32 {
     pump(250);
     let mut t = Test {
         edit,
+        fed: false,
         focus_lost: false,
         slowest_send_ms: 0,
         failures: 0,
@@ -600,6 +812,20 @@ fn run_restricted() -> i32 {
             written && own.iter().any(|c| c == "ǹ") && !own.iter().any(|c| c == "x" || c == "ṅ"),
             format!("{own:?}"),
         );
+
+        // Everything the normal self-test asks, typed as the keyboard would: each activation key,
+        // the repeats of a held letter, Shift, Escape, another key, a change of window.
+        t.fed = true;
+        for (name, trigger, space) in [("space", VK_SPACE, true), ("arrows", VK_RIGHT, false)] {
+            println!("INFO  the whole battery with keys of the keyboard, activation key: {name}");
+            reconfigure(
+                &mut t,
+                &dir,
+                &format!(r#"{{"trigger":"{name}","inputDelayMs":150,"sets":["es"],"sortByUsage":false,"gameMode":false}}"#),
+            );
+            battery(&mut t, &dir, trigger, space);
+        }
+        other_trigger_cases(&mut t, &dir);
     }
     // SAFETY: restoring the focus and closing our own windows.
     unsafe {
@@ -619,11 +845,11 @@ fn run_restricted() -> i32 {
     i32::from(t.failures != 0)
 }
 
-fn watchdog() {
+fn watchdog(seconds: u64) {
     // If anything blocks, leave: a stuck process must not keep a keyboard hook alive.
-    std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_secs(WATCHDOG_SECS));
-        println!("FAIL  timed out after {WATCHDOG_SECS} s");
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(seconds));
+        println!("FAIL  timed out after {seconds} s");
         std::process::exit(3);
     });
 }
@@ -632,7 +858,7 @@ fn watchdog() {
 /// It performs the gesture with ordinary keys and prints what the box received, so it shows what
 /// the agent that is already running does with another process. The bar belongs to that agent.
 pub fn probe(args: &[String]) -> i32 {
-    watchdog();
+    watchdog(WATCHDOG_SECS);
     let trigger = if args.first().map(String::as_str) == Some("arrows") {
         VK_RIGHT
     } else {
@@ -647,6 +873,7 @@ pub fn probe(args: &[String]) -> i32 {
     pump(500);
     let mut t = Test {
         edit,
+        fed: false,
         focus_lost: false,
         slowest_send_ms: 0,
         failures: 0,
@@ -679,7 +906,8 @@ pub fn probe(args: &[String]) -> i32 {
 }
 
 pub fn run(mode: Option<&str>) -> i32 {
-    watchdog();
+    // The restricted run goes through the battery twice and waits for each restricted read.
+    watchdog(if mode == Some("restricted") { 180 } else { WATCHDOG_SECS });
     if enye_core::sys::agent_running() {
         // Two hooks would react to the same keys and the results would mean nothing.
         println!("SKIP  an Enye agent is running; close it first with `enye --quit`");
@@ -724,6 +952,7 @@ pub fn run(mode: Option<&str>) -> i32 {
 
     let mut t = Test {
         edit,
+        fed: false,
         focus_lost: false,
         slowest_send_ms: 0,
         failures: 0,
@@ -734,130 +963,8 @@ pub fn run(mode: Option<&str>) -> i32 {
         let hooked = app::hook_installed();
         t.check("keyboard hook installed", hooked, format!("{hooked}"));
 
-        t.key(N, true);
-        t.key(trigger, true);
-        pump(400);
-        let shown = bar::visible();
-        t.check("bar appears after the delay", shown, format!("visible {shown}"));
-        t.key(trigger, false);
-        t.key(N, false);
-        let hidden = !bar::visible();
-        t.check("bar closes on release", hidden, format!("hidden {hidden}"));
-        t.expect_text("letter + trigger inserts the accent", "ñ");
-
-        t.key(N, true);
-        t.key(trigger, true);
-        t.key(N, false);
-        t.key(trigger, false);
-        t.expect_text("false start keeps what was typed", if space { "n " } else { "n" });
-
-        t.key(N, true);
-        t.key(trigger, true);
-        t.key(E, true);
-        t.key(N, false);
-        t.key(trigger, false);
-        t.key(E, false);
-        t.expect_text("fast rollover keeps the order", if space { "n e" } else { "ne" });
-
-        if !space {
-            // The left arrow must land between the two letters: "n", caret left, "e" gives "en".
-            t.key(N, true);
-            t.key(VK_LEFT, true);
-            t.key(E, true);
-            t.key(N, false);
-            t.key(VK_LEFT, false);
-            t.key(E, false);
-            t.expect_text("a swallowed key is sent again in its place", "en");
-        }
-
-        t.key(VK_LSHIFT, true);
-        t.key(N, true);
-        t.key(trigger, true);
-        pump(400);
-        t.key(trigger, false);
-        t.key(N, false);
-        t.key(VK_LSHIFT, false);
-        t.expect_text("shift gives the uppercase accent", "Ñ");
-
-        t.key(N, true);
-        t.key(trigger, true);
-        pump(400);
-        t.key(VK_ESCAPE, true);
-        t.key(VK_ESCAPE, false);
-        t.key(trigger, false);
-        t.key(N, false);
-        t.expect_text("escape keeps the plain letter", "n");
-
-        t.key(N, true);
-        t.key(trigger, true);
-        pump(400);
-        t.key(X, true);
-        t.key(X, false);
-        t.key(trigger, false);
-        t.key(N, false);
-        t.expect_text("another key inserts the selection first", "ñx");
-
-        // Holding the letter a little too long repeats it; all the copies are replaced.
-        t.key(N, true);
-        t.key(N, true);
-        t.key(N, true);
-        t.key(trigger, true);
-        pump(400);
-        t.key(trigger, false);
-        t.key(N, false);
-        t.expect_text("the repeats of a held letter are replaced too", "ñ");
-
-        // A second tap before the bar is up is already a step through the choices, not typing.
-        t.key(U, true);
-        t.key(trigger, true);
-        t.key(trigger, false);
-        t.key(trigger, true);
-        pump(400);
-        t.key(trigger, false);
-        t.key(U, false);
-        // Both triggers start at the first choice ("start from the left" is on by default) and step to the second.
-        t.expect_text("a second tap before the bar opens moves the selection", "ü");
-
-        t.key(N, true);
-        t.key(trigger, true);
-        t.key(VK_ESCAPE, true);
-        t.key(VK_ESCAPE, false);
-        pump(400);
-        let closed = !bar::visible();
-        t.key(trigger, false);
-        t.key(N, false);
-        t.check("escape during the wait cancels", closed, format!("bar hidden {closed}"));
-        t.expect_text("escape during the wait types nothing else", "n");
-
-        window_change_cases(&mut t, trigger);
-
-        caret_cases(&mut t, &dir, trigger, space);
-
-        // A box that completes what is typed leaves its suggestion selected after the letter: here
-        // `C:\u` becomes `C:\users` with `sers` selected. A lone backspace would only remove `sers`.
-        if complete_paths(edit) {
-            const EM_SETSEL: u32 = 0x00B1;
-            // SAFETY: our own window.
-            unsafe {
-                SetWindowTextW(edit, wide("C:\\").as_ptr());
-                PostMessageW(edit, EM_SETSEL, 3, 3);
-            }
-            pump(80);
-            t.key(U, true);
-            t.key(trigger, true);
-            pump(700);
-            let offered = t.text();
-            t.key(trigger, false);
-            t.key(U, false);
-            if offered.chars().count() > 4 {
-                t.expect_text("a box that completes what is typed gets one character", "C:\\ú");
-            } else {
-                println!("SKIP  the text box did not complete the path: it read {offered:?}");
-                t.clear();
-            }
-        } else {
-            println!("SKIP  this Windows could not make the text box complete paths");
-        }
+        battery(&mut t, &dir, trigger, space);
+        other_trigger_cases(&mut t, &dir);
 
         // The settings window saves the file and posts this same message.
         let emptied = r#"{"trigger":"arrows","inputDelayMs":150,"sets":[],"sortByUsage":false,"gameMode":false}"#;
