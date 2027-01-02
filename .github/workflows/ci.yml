@@ -92,11 +92,12 @@ jobs:
           }
           if ($failed) { throw 'The self-test failed.' }
 
-      # The settings window needs the WebView2 runtime, which desktop Windows 11 includes and a server image may not.
+      # In throwaway folders of this throwaway machine: it stops any Enye that is running, so it is not run elsewhere.
       - name: Installer, from a first install to the uninstall
         shell: pwsh
         run: pwsh -NoProfile -File scripts\install-check.ps1 -Source target\release
 
+      # The settings window needs the WebView2 runtime, which desktop Windows 11 includes and a server image may not.
       - name: Settings window, every page
         if: env.WEBVIEW2 == 'yes'
         shell: pwsh

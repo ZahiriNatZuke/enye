@@ -46,14 +46,14 @@ The full review record (level, judges, verdict) is written when the change is ve
 | G-01 | critical | A second tap of the trigger before the bar shows cancels the gesture (letter and two spaces typed, no bar) | fix: navigation keys during the wait are kept and applied when the bar opens; test | open |
 | G-02 | major | Repeats of the held letter typed before the trigger stay: 'nnnñ' | fix: the repeats that were typed are erased too | open |
 | G-03 | major | A foreground change during the wait swallows the Space and cancels (Start menu handing over to Search) | fix: the hand-over between the Start and Search hosts keeps the gesture | open |
-| G-04 | major | The doubled letter can bring a new suggestion ('le' + e with 'leer…' in the history gives 'leé') | fix: the filler is the chosen character itself, which matches no suggestion | open |
+| G-04 | major | The doubled letter can bring a new suggestion ('le' + e with 'leer…' in the history gives 'leé') | answer: kept as a known limit. Using the picked character as filler was built and tried; it could not be validated in the classic console with PowerShell, where the check itself stopped typing that night (it fails the same with no Enye running). The letter filler had passed there earlier the same day, so it stays | answered |
 | G-05 | major | The filler is Unicode text and the erasing is keys: a program that ignores typed Unicode loses one character more | answer: cannot be told apart blind; chosen G-04 over it; stated as a known limit (virtual machine consoles, some remote desktops) | open |
 | G-06 | major | With another slow keyboard hook Enye's eight events in one call can exceed the time Windows allows and the hook is dropped | fix: a hook call that took over 200 ms puts the hook back at once | open |
 | G-07 | major | A hook removed by Windows takes up to 60 s to come back | fix: checked every 5 s when there was input the hook did not see | open |
 | G-08 | major | Same as A-02 | fix: with A-02 | open |
 | G-09 | minor | Shift+trigger as the first trigger moves forward instead of backwards | fix: Shift state taken when the letter is typed | open |
 | G-10 | minor | If the focus changes with the letter held but before the trigger, the gesture goes on in the other window | fix: the window is remembered when the letter is typed | open |
-| G-11 | minor | The completion fix does not apply to punctuation keys | fix: with G-04 (the filler no longer depends on the key) | open |
+| G-11 | minor | The completion fix does not apply to punctuation keys | answer: kept as a known limit with G-04: the sign of those keys depends on the keyboard layout, so they keep the plain backspace | answered |
 | G-12 | minor | Esc during the wait reaches the program (and a space is typed) | fix: Esc during the wait cancels and is swallowed, as with the bar open | open |
 | G-13 | minor | A Unicode key from another program (dictation, emoji panel) is swallowed and sent again without its Unicode mark | fix: such keys pass untouched | open |
 | G-14 | minor | Ctrl, Alt or Win left 'stuck' after Win+L or a UAC prompt turn the gesture off | not verified: needs locking the session; recorded as a limit to check | open |

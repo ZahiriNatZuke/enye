@@ -28,11 +28,29 @@ pub struct Usage {
 impl Usage {
     /// Reads the counters, giving another program a moment to let go of the file.
     pub fn load(dir: &Path) -> Self {
-        crate::config::read_text(&dir.join(USAGE_FILE), 256 * 1024)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Usage>(&t).ok())
-            .filter(|u| u.chars.len() <= MAX_ENTRIES)
-            .unwrap_or_default()
+        Self::load_checked(dir, true).unwrap_or_default()
+    }
+
+    /// Reads the counters, or `None` when the file is there and cannot be read right now: then
+    /// what was learned is still in it, and nothing must be written over it. `patient` gives
+    /// another program a moment to let go of the file; without it this is one quick attempt.
+    pub fn load_checked(dir: &Path, patient: bool) -> Option<Self> {
+        let path = dir.join(USAGE_FILE);
+        let text = if patient {
+            crate::config::read_text(&path, 256 * 1024)
+        } else {
+            std::fs::read_to_string(&path)
+        };
+        match text {
+            Ok(text) => Some(
+                serde_json::from_str::<Usage>(&text)
+                    .ok()
+                    .filter(|u| u.chars.len() <= MAX_ENTRIES)
+                    .unwrap_or_default(),
+            ),
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidData) => Some(Self::default()),
+            Err(_) => None,
+        }
     }
 
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
@@ -71,6 +89,33 @@ impl Usage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file another program holds for a moment still has the counters: it is not "no counters".
+    #[cfg(windows)]
+    #[test]
+    fn counters_that_cannot_be_read_right_now_are_not_taken_for_none() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("enye-usage-locked-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut usage = Usage::default();
+        usage.bump("ñ");
+        usage.save(&dir).unwrap();
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(dir.join(USAGE_FILE))
+            .unwrap();
+        assert_eq!(Usage::load_checked(&dir, false), None);
+        drop(lock);
+        assert_eq!(Usage::load_checked(&dir, false), Some(usage));
+        std::fs::remove_file(dir.join(USAGE_FILE)).unwrap();
+        assert_eq!(
+            Usage::load_checked(&dir, false),
+            Some(Usage::default()),
+            "no file: nothing learned yet"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn sorts_by_count_then_recency_and_keeps_table_order() {
