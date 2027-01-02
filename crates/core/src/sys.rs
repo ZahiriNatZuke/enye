@@ -54,6 +54,7 @@ extern "system" {
     fn FindWindowExW(parent: Handle, after: Handle, class: *const u16, title: *const u16) -> Handle;
     fn IsIconic(hwnd: Handle) -> i32;
     fn ShowWindowAsync(hwnd: Handle, command: i32) -> i32;
+    fn MessageBoxW(hwnd: Handle, text: *const u16, caption: *const u16, flags: u32) -> i32;
     fn SetPropW(hwnd: Handle, name: *const u16, value: Handle) -> i32;
     fn GetPropW(hwnd: Handle, name: *const u16) -> Handle;
     fn SetForegroundWindow(hwnd: Handle) -> i32;
@@ -357,6 +358,19 @@ pub fn elevated_by_prompt() -> bool {
         CloseHandle(token);
         ok != 0 && kind == ELEVATION_TYPE_FULL
     }
+}
+
+/// Says, in a window, that Enye does not run as administrator. For a program that was started so
+/// and is about to end.
+pub fn say_not_as_administrator() {
+    const MB_ICONERROR: u32 = 0x10;
+    let text = if ui_language_is_spanish() {
+        "Enye no se ejecuta como administrador.\n\nÁbrelo de la forma normal, sin «Ejecutar como administrador». No necesita esos permisos, y con ellos cualquier programa que pueda escribir en su carpeta los tendría también."
+    } else {
+        "Enye does not run as administrator.\n\nOpen it the normal way, without \"Run as administrator\". It does not need those rights, and with them any program able to write to its folder would have them too."
+    };
+    // SAFETY: NUL-terminated strings.
+    unsafe { MessageBoxW(0, wide(text).as_ptr(), wide("Enye").as_ptr(), MB_ICONERROR) };
 }
 
 /// Process id of the running agent, or 0.

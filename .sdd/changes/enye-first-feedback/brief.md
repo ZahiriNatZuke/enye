@@ -57,3 +57,7 @@ stopped and what remains. -->
   window, a report that Enye "does not work" in the search box of the Explorer, in the address bar of Chrome and in
   Telegram Web (one cause found and fixed: fields that complete what is typed; the rest not reproduced), a blind
   functional review before the release, and a single version: 0.2.0, with no 0.1.3 in between.
+- L3 2027-01-02 `v0.2.0` published, verified and installed. Two reviews run after the release (result, security)
+  found deviations and a security weakness when Enye runs as administrator; all fixed on `main` (pull request #7),
+  not published. Stopped at: the owner decides how those fixes are published (he asked for a single new version).
+  Remaining after that: publish, then the `conformance` and `memory` gates and closing.

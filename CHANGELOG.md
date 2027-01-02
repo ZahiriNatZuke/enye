@@ -9,7 +9,8 @@ What two more reviews found once 0.2.0 was out: one of the result against what w
 
 ### Security
 
-- **Enye no longer runs as administrator.** Started with "Run as administrator", it says why and ends. Its programs
+- **Enye no longer runs as administrator.** Started with "Run as administrator", it says why and ends; the settings
+  window does the same. Its programs
   and its settings live in folders that any program of the user can write to, so an elevated Enye would start whatever
   was put in place of its settings window, and write wherever its settings folder was pointed, with rights that
   program did not have. 0.2.0 also let programs without those rights send it commands, which made that reachable
@@ -35,11 +36,14 @@ What two more reviews found once 0.2.0 was out: one of the result against what w
 ### Fixed
 
 - The first page kept saying why Enye had not listened in a program after that reason was gone (the program taken
-  off the excluded list, game mode turned off).
-- With "just hold the letter", a bar refused in exclusive full screen was not counted in the diagnostics.
+  off the excluded list, game mode turned off). The reason is asked again with the new settings and stays only while
+  it is true.
+- With "just hold the letter", a bar refused in exclusive full screen was not counted in the diagnostics. It counts
+  once for each key held, not for each of its repeats.
 - A program whose system text cursor cannot be believed (no height, off the screen) was never asked through
   accessibility, so the bar stayed at its fixed position there.
-- Every five seconds Enye asked the notification area to refresh an icon that was already there.
+- Every five seconds Enye asked the notification area to refresh an icon that was already there. It looks once a
+  minute now, and only with someone at the computer.
 - Opening the settings from Enye waited for a settings window that did not answer.
 - With an installed Enye and a portable one, each with its settings window open, opening the settings of one could
   bring the window of the other to the front.
