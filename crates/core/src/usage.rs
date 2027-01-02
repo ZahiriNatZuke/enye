@@ -26,8 +26,9 @@ pub struct Usage {
 }
 
 impl Usage {
+    /// Reads the counters, giving another program a moment to let go of the file.
     pub fn load(dir: &Path) -> Self {
-        std::fs::read_to_string(dir.join(USAGE_FILE))
+        crate::config::read_text(&dir.join(USAGE_FILE), 256 * 1024)
             .ok()
             .and_then(|t| serde_json::from_str::<Usage>(&t).ok())
             .filter(|u| u.chars.len() <= MAX_ENTRIES)
