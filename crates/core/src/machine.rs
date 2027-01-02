@@ -580,14 +580,16 @@ impl Machine {
                 if !is_down(letter) || mods.blocking || chars.is_empty() {
                     return vec![Action::Timer(None)];
                 }
+                // As with a trigger key, the bar opens with a choice made: releasing the letter types it.
+                let selected = Some(0);
                 let show = Action::Show {
                     chars: chars.clone(),
-                    selected: None,
+                    selected,
                 };
                 self.state = State::Open {
                     letter,
                     chars,
-                    selected: None,
+                    selected,
                     shift_at_start: shift && mods.shift,
                     typed,
                 };
@@ -1384,15 +1386,13 @@ mod tests {
     }
 
     #[test]
-    fn hold_mode_opens_after_the_hold_and_needs_a_choice() {
+    fn hold_mode_opens_after_the_hold_with_the_first_one_selected() {
         let mut s = Sim::new(Trigger::Hold);
         assert!(!s.press(A));
         assert_eq!(s.timer, Some(500));
         assert!(s.press(A), "repeats are swallowed in hold mode");
         s.fire();
-        assert_eq!(s.bar.as_ref().map(|b| b.1), Some(None));
-        s.press(VK_RIGHT);
-        s.release(VK_RIGHT);
+        assert_eq!(s.selected(), Some("á"));
         s.press(VK_RIGHT);
         assert_eq!(s.selected(), Some("à"));
         s.release(A);
@@ -1402,8 +1402,15 @@ mod tests {
         s.press(A);
         s.fire();
         s.release(A);
-        assert_eq!(s.text, "a", "released without choosing: nothing changes");
+        assert_eq!(s.text, "á", "released without moving: the first one");
         assert!(s.bar.is_none() && s.timer.is_none());
+
+        let mut s = Sim::new(Trigger::Hold);
+        s.press(A);
+        s.fire();
+        s.press(VK_ESCAPE);
+        s.release(A);
+        assert_eq!(s.text, "a", "Esc is the way to keep the plain letter");
 
         let mut s = Sim::new(Trigger::Hold);
         s.press(A);
@@ -1417,8 +1424,33 @@ mod tests {
         let mut s = Sim::new(Trigger::Hold);
         s.press(A);
         s.fire();
-        assert!(!s.press(X), "no selection: the key just passes");
+        assert!(s.press(X), "another key goes after the selected character");
         assert!(s.bar.is_none());
-        assert_eq!(s.text, "ax");
+        assert_eq!(s.text, "áx");
+    }
+
+    #[test]
+    fn every_activation_opens_with_a_choice_that_the_release_types() {
+        for (trigger, key) in [
+            (Trigger::Space, Some(VK_SPACE)),
+            (Trigger::Arrows, Some(VK_LEFT)),
+            (Trigger::Arrows, Some(VK_RIGHT)),
+            (Trigger::Both, Some(VK_SPACE)),
+            (Trigger::Both, Some(VK_RIGHT)),
+            (Trigger::Hold, None),
+        ] {
+            for letter in [A, E, N] {
+                let mut s = Sim::new(trigger);
+                s.press(letter);
+                if let Some(key) = key {
+                    s.press(key);
+                }
+                s.fire();
+                let choice = s.selected().map(str::to_string);
+                assert!(choice.is_some(), "{trigger:?}: nothing selected");
+                s.release(letter);
+                assert_eq!(Some(s.text), choice, "{trigger:?}");
+            }
+        }
     }
 }

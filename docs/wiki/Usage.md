@@ -28,7 +28,8 @@ In **Settings → Activation** you can choose:
 - **Left or right arrow**: hold the letter and press an arrow.
 - **Space or arrows**: either.
 - **Just hold the letter**: the bar appears after holding the letter alone for a while. The letter does not repeat
-  while held, and nothing is typed unless you choose a character.
+  while held. The first variant is already selected: release the letter to type it, or press `Esc` to keep the plain
+  letter.
 
 ## Typing fast
 

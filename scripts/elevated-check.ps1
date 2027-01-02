@@ -185,7 +185,7 @@ finally { Remove-Item -LiteralPath `$stage -Recurse -Force }
     $ways = @(
         @{ Trigger = 'space'; Ask = 'Hold the N key down, press Space, then release both.'; Elevated = $true },
         @{ Trigger = 'arrows'; Ask = 'Hold the N key down, press the RIGHT ARROW, then release both.' },
-        @{ Trigger = 'hold'; Ask = 'Hold the N key down and wait until the bar appears (about one second). Press the RIGHT ARROW once. Release N.'; Elevated = $true },
+        @{ Trigger = 'hold'; Ask = 'Hold the N key down and wait until the bar appears (about one second). Then release N.'; Elevated = $true },
         @{ Trigger = 'both'; Ask = 'Hold the N key down, press Space, then release both.' }
     )
     foreach ($way in $ways) {

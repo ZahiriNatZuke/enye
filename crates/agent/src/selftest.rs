@@ -540,7 +540,14 @@ fn other_trigger_cases(t: &mut Test, dir: &std::path::Path) {
     t.key(N, true);
     pump(500);
     t.key(N, false);
-    t.expect_text("just hold the letter: released without choosing, the letter stays", "n");
+    t.expect_text("just hold the letter: released without moving, the first one is typed", "ñ");
+
+    t.key(N, true);
+    pump(500);
+    t.key(VK_ESCAPE, true);
+    t.key(VK_ESCAPE, false);
+    t.key(N, false);
+    t.expect_text("just hold the letter: Esc keeps the letter", "n");
 
     reconfigure(
         t,
