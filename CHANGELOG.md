@@ -5,27 +5,109 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Fixed
+## [0.2.0] - 2027-01-02
 
-- In a field that completes what is being typed (the address bar of a browser, the Run box, the address bar of the
-  Explorer, a spreadsheet cell) the letter stayed next to the accent: "nñ" instead of "ñ". Those fields leave their
-  suggestion selected after the letter, and the backspace Enye sent only removed the suggestion. Enye now types the
-  letter once more, which replaces the suggestion if there is one, erases both copies and types the character.
+The first feedback from people using Enye, and a blind review of everything it does: three reviewers read the code
+without running it, each on one part (the gesture, when Enye is active, the settings window), and every finding was
+fixed or answered before this version.
 
-### Known limits
+### Added
 
-- In a field that is already at its length limit when the letter is typed, the replacement now erases one character too
-  many, because the field refuses the extra copy of the letter.
+- **The bar next to the text cursor** (Bar > "Bar next to the text cursor", off by default). It opens right above the
+  line you are typing, or below when there is no room. Programs with a system caret answer at once; browsers and the
+  programs built on them are asked through accessibility from a second thread, so a key never waits for the answer.
+  Where a program does not say where the cursor is (the Start search, for one), the bar opens at the fixed position.
+- **Enye without an icon** (General > "Icon next to the clock"). It keeps working in the background. Starting Enye
+  again, from the Start menu or from its folder, opens the settings; the settings window has "Exit Enye" for that case.
+- **A Start menu entry**, added by `install.ps1`. It runs `enye.exe --open`: starts Enye if needed and shows the settings.
+- **Minimising the settings window sends it to the tray**: with Enye running and its icon there, the window closes
+  and the icon is what stays. Not while something is unsaved, half typed or waiting for an answer.
+- **The state of Enye in the window**: running, paused, off, stopped, a copy from an older version, or another copy
+  than the one next to the window. A pause made from the icon shows within a second, with "Resume" next to it;
+  the window can also pause Enye.
+- **Why it is not working here**: the window says in which program Enye last held back and why (excluded, a game for
+  Windows, a game folder, exclusive full screen), with the way out next to it. About > Diagnostics has counters of what
+  happened since Enye started: triggers, bars shown, characters inserted, gestures dropped by a window change and
+  refusals in full screen. They are numbers only, never keys or text.
+- `enye.exe --state` prints the same in a console, `--pause` and `--resume` do what the menu does, and `--open` starts
+  Enye and shows the settings.
+- **"Never games"** (Games and apps): programs that live in a game library or that Windows has recorded as games, and
+  are not. "Not a game", next to the reason, adds the program in one click.
+- On the first page, switches for "Just hold the letter" and "Sort by usage": both existed, and people asked for them.
 
 ### Changed
 
-- The self-test has a text box that really completes what is typed, so this case is checked on every change.
-- `scripts/gesture-test.ps1` does the gesture in real programs (a browser page, its address bar, consoles, the Run box,
-  the Explorer, the Start search, Notepad) and reads what ended up written.
+- **The drop-down lists are the window's own.** The system's list opens outside the window and cannot follow its look.
+  The new one works with the mouse and the keyboard (arrows, Home, End, typing a letter, Enter, Esc, Tab), says what it
+  is to a screen reader and follows the light, dark and contrast themes.
+- The pause entry of the tray menu reads "Pause" while Enye works and "Paused", ticked, while it is paused.
+- An excluded application written with `.exe` now stands for that program only (`word.exe` no longer matches
+  `1password.exe`). Without `.exe` it still matches every program with that text in its name, and after adding one the
+  window says which open programs it reaches.
+- A game folder has to be the full path of a folder. A whole drive is refused: it would turn Enye off everywhere.
+- The keys that carry a sign are named by what they type on the keyboard in use, not by the US layout.
+- Settings are saved at once, one after another, instead of a moment later.
+- The installer copies the new programs aside and swaps folders; if that fails it puts the previous ones back and
+  starts them again. The copies do not carry the "downloaded from the internet" mark.
 
-- The automatic checks now go through every page of the settings window on the latest Windows image too. They could
-  not before because, from an elevated process, a recent WebView2 takes no browser arguments from the environment;
-  the checks now give the debugging port through the machine policy. Nothing changes in the programs.
+### Fixed
+
+- **In a field that completes what is being typed** (the address bar of a browser, the Run box, the address bar of
+  the Explorer, a spreadsheet cell) the letter stayed next to the accent: "nñ" instead of "ñ". Those fields leave
+  their suggestion selected after the letter, and the backspace Enye sent only removed the suggestion. Enye now types
+  the letter once more, which replaces the suggestion if there is one, erases both copies and types the character.
+- **A second tap of the activation key before the bar opened** cancelled the gesture and typed the letter and two
+  spaces. It now moves to the second choice, and the bar opens at once.
+- **A letter held a little too long** before the activation key left its repeats behind ("nnnñ"). They are replaced too.
+- **The settings could be reset when the file could not be read for a moment** (an antivirus or a backup holding
+  it): the good file was set aside as damaged. A file that cannot be read is now left alone; Enye keeps the settings it
+  had and the window asks to try again instead of showing the defaults.
+- **One value Enye did not know reset everything**, for example after going back to an older version. Each setting is
+  now read on its own; only the unknown one takes its default.
+- **Enye could stay off, or on, after a change of window that Windows did not announce.** The program in front is
+  looked at again a fifth of a second after a notice that came too early, and every 5 seconds while there is typing.
+  The keyboard listener that Windows removes on its own comes back within those 5 seconds, not within a minute.
+- **The last change could be lost** when the window was closed right after it.
+- **Two settings windows overwrote each other.** There is one window per configuration; opening it again brings the
+  first one to the front. A file changed from outside is read, never written over.
+- "Start with Windows" showed on while Windows had it turned off in its list of startup apps. Turning it on in Enye
+  now puts it back.
+- A copy of Enye running as administrator did not get the changes saved by the window.
+- Store applications all looked like the same program, so excluding one excluded all of them. Each is now recognised
+  by its own program.
+- A change of window while the letter was held carried the gesture to the other window. The Start menu handing the
+  keyboard to its search panel no longer cancels it.
+- `Shift` pressed after the letter now means "backwards" from the first step; `Esc` during the wait cancels without
+  typing a space; text sent by other programs (dictation, the emoji panel) is no longer touched.
+- In the window: the focus no longer jumps to another control when a notice appears; half-typed text survives a
+  redraw and a change of page; the undo of an import survives a look at another page and still goes back to the
+  original after importing twice; a failed save stays visible, with "Try again", until it works; quoted paths and
+  repeated entries are recognised before they are added, and a refusal is always explained.
+- The usage counters on disk are not written over when they could not be read at start.
+
+### Known limits
+
+- In a field that is already at its length limit when the letter is typed, the replacement erases one character too
+  many, because the field refuses the extra copy of the letter.
+- Where the field completes again after the doubled letter (typing "le" and asking for "é" with "leer…" in the history
+  of the address bar), one letter too many is left. Using the accented character as the extra copy was tried and
+  could not be validated in every console, so it was not shipped.
+- A program that ignores typed Unicode text (some remote desktops and virtual machine consoles) loses the letter and
+  the character before it. Exclude those programs.
+- The sign keys keep the single backspace, so the first fix above does not reach them.
+
+### Checks
+
+- The self-test types into a box that really completes what is typed, holds a letter until it repeats, taps the
+  activation key twice, cancels during the wait, and opens the bar next to a system caret, next to a caret found by
+  accessibility and in front of a program that does not answer.
+- The window checks find every control by name, drive the new lists with mouse and keyboard, and run against a real
+  Enye on throwaway settings: a pause made outside shows in the window, and what the window does reaches Enye.
+- The installer is run from a first install to the uninstall, with a failure halfway, on both Windows images.
+- The checks go through every page of the settings window on the latest Windows image too: from an elevated process
+  a recent WebView2 takes no browser arguments from the environment, so they give the port through the machine policy.
+- `scripts/gesture-test.ps1` does the gesture in real programs (a browser page, its address bar, consoles, the Run
+  box, the Explorer, the Start search, Notepad), reads what ended up written and says where the bar opened.
 
 ## [0.1.2] - 2027-01-01
 

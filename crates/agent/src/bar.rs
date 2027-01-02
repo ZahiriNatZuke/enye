@@ -54,6 +54,8 @@ struct Bar {
     drawable: bool,
     /// How the bar on screen was asked for, to place it again when the caret is found late.
     look: Option<Look>,
+    /// A panel drawn above every window (the Start menu) that the bar must not sit over.
+    avoid: Option<Rect>,
 }
 
 thread_local! {
@@ -407,6 +409,7 @@ pub fn create() -> bool {
             colors: colors(Theme::Auto),
             drawable: false,
             look: None,
+            avoid: None,
         };
         BAR.with(|cell| *cell.borrow_mut() = Some(bar));
     }
@@ -476,16 +479,19 @@ pub fn move_to_caret(caret: Rect) {
         // SAFETY: plain query on our own window.
         let visible = unsafe { IsWindowVisible(bar.hwnd) != 0 };
         let look = bar.look.filter(|_| visible)?;
-        Some((bar.chars.clone(), bar.selected, look))
+        Some((bar.chars.clone(), bar.selected, look, bar.avoid))
     });
-    if let Some((chars, selected, look)) = again {
-        show(chars, selected, look, Some(caret));
+    if let Some((chars, selected, look, avoid)) = again {
+        show(chars, selected, look, Some(caret), avoid);
     }
 }
 
 /// Shows the bar. With a caret that can be believed it goes next to it, on the caret's monitor;
 /// otherwise at the fixed position of the configuration.
-pub fn show(chars: Vec<String>, selected: Option<usize>, look: Look, caret: Option<Rect>) {
+///
+/// `avoid` is the window of the Start menu or of its search panel when the user is typing there:
+/// Windows draws them above everything, so the bar keeps out of their way.
+pub fn show(chars: Vec<String>, selected: Option<usize>, look: Look, caret: Option<Rect>, avoid: Option<Rect>) {
     let anchored = caret.and_then(|caret| caret_monitor(caret).map(|monitor| (caret, monitor)));
     let (work, dpi) = anchored.map_or_else(active_monitor, |(_, monitor)| monitor);
     let caret = anchored.map(|(caret, _)| caret);
@@ -493,6 +499,7 @@ pub fn show(chars: Vec<String>, selected: Option<usize>, look: Look, caret: Opti
         let mut guard = cell.try_borrow_mut().ok()?;
         let bar = guard.as_mut()?;
         bar.look = Some(look);
+        bar.avoid = avoid;
         bar.scale = dpi as f32 / 96.0;
         bar.chars = chars;
         bar.selected = selected;
@@ -530,6 +537,10 @@ pub fn show(chars: Vec<String>, selected: Option<usize>, look: Look, caret: Opti
         };
         let (x, y) = match caret {
             Some(caret) => place::at_caret(caret, (w, h), to_rect(work), bar.px(6.0)),
+            None => (x, y),
+        };
+        let (x, y) = match avoid {
+            Some(panel) => place::clear_of((x, y), (w, h), panel, to_rect(work), bar.px(8.0)),
             None => (x, y),
         };
         Some((
@@ -580,6 +591,13 @@ pub fn hide() {
         // SAFETY: our own window.
         unsafe { ShowWindow(hwnd, SW_HIDE) };
     }
+}
+
+/// The rectangle of a window on screen.
+pub fn window_rect(hwnd: HWND) -> Option<Rect> {
+    let mut rect = RECT::default();
+    // SAFETY: a rectangle of ours; a window that is gone makes the call fail.
+    (unsafe { GetWindowRect(hwnd, &mut rect) } != 0).then(|| to_rect(rect))
 }
 
 /// Where the bar is on screen, for the self-test.

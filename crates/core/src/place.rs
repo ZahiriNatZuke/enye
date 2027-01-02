@@ -51,6 +51,22 @@ pub fn at_caret(caret: Rect, size: (i32, i32), work: Rect, gap: i32) -> (i32, i3
     (x, y)
 }
 
+/// Top-left corner of a bar that must not sit over `panel`: the Start menu and its search panel
+/// are drawn above every ordinary window, so a bar placed over them is there and cannot be seen.
+/// A bar that does not touch the panel stays where it is. Otherwise it goes right above the
+/// panel, centred on it; without room there, to the top of the work area.
+pub fn clear_of(at: (i32, i32), size: (i32, i32), panel: Rect, work: Rect, gap: i32) -> (i32, i32) {
+    let (x, y) = at;
+    let (width, height) = size;
+    let apart = x + width <= panel.left || x >= panel.right || y + height <= panel.top || y >= panel.bottom;
+    if apart {
+        return at;
+    }
+    let centred = (panel.left + (panel.width() - width) / 2).min(work.right - width).max(work.left);
+    let above = panel.top - gap - height;
+    (centred, above.max(work.top))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,5 +165,27 @@ mod tests {
             bottom: 1080,
         };
         assert!(!usable(whole, screen), "a rectangle as tall as the screen is a window, not a caret");
+    }
+
+    #[test]
+    fn a_bar_over_the_start_panel_moves_right_above_it() {
+        let panel = Rect {
+            left: 850,
+            top: 500,
+            right: 1710,
+            bottom: 1040,
+        };
+        assert_eq!(
+            clear_of((1254, 670), (52, 52), panel, WORK, 8),
+            (1254, 440),
+            "centred on the panel, above it"
+        );
+        assert_eq!(clear_of((100, 100), (52, 52), panel, WORK, 8), (100, 100), "a bar elsewhere stays");
+        let whole = Rect { top: 0, ..panel };
+        assert_eq!(
+            clear_of((1254, 670), (52, 52), whole, WORK, 8),
+            (1254, 0),
+            "no room above: the top of the screen"
+        );
     }
 }

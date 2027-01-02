@@ -37,12 +37,22 @@ public static class Gesture {
   public static void Chord(ushort mod, ushort vk) { Key(mod, true); Key(vk, true); Thread.Sleep(30); Key(vk, false); Key(mod, false); Thread.Sleep(150); }
   public static bool Focus(IntPtr h) { Key(0xE8, false); SetForegroundWindow(h); Thread.Sleep(700); return GetForegroundWindow() == h; }
   public static uint ForegroundPid() { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); return pid; }
-  static bool Bar() { IntPtr b = FindWindowW("EnyeBar", null); return b != IntPtr.Zero && IsWindowVisible(b); }
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int left, top, right, bottom; }
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  // Where the bar was the last time it was seen, and the window it was over: to check the bar next to the caret.
+  public static string Place = "";
+  static bool Bar() {
+    IntPtr b = FindWindowW("EnyeBar", null);
+    if (b == IntPtr.Zero || !IsWindowVisible(b)) return false;
+    RECT r, w; GetWindowRect(b, out r); GetWindowRect(GetForegroundWindow(), out w);
+    Place = "; bar at " + r.left + "," + r.top + " to " + r.right + "," + r.bottom + "; window at " + w.left + "," + w.top + " to " + w.right + "," + w.bottom;
+    return true;
+  }
   // Returns the time in ms at which the bar was first seen, or -1.
   public static int Do(ushort letter, int hold) {
     var clock = Stopwatch.StartNew(); int seen = -1;
     Key(letter, true); Thread.Sleep(90); Key(0x20, true);
-    while (clock.ElapsedMilliseconds < hold) { if (seen < 0 && Bar()) seen = (int)clock.ElapsedMilliseconds; Thread.Sleep(10); }
+    while (clock.ElapsedMilliseconds < hold) { if (Bar() && seen < 0) seen = (int)clock.ElapsedMilliseconds; Thread.Sleep(10); }
     Key(0x20, false); Key(letter, false); Thread.Sleep(400);
     return seen;
   }
@@ -78,7 +88,7 @@ if ($Target -eq 'start') {
   if ($name -notin 'SearchHost', 'StartMenuExperienceHost') { 'not the Start menu; nothing typed'; return }
   if ($Before) { Type-Text $Before; Start-Sleep -Milliseconds 700; "foreground after typing: $((Get-Process -Id ([Gesture]::ForegroundPid())).ProcessName)" }
   $seen = [Gesture]::Do($letter, $Hold)
-  "bar first seen at: $seen ms; foreground now: $((Get-Process -Id ([Gesture]::ForegroundPid())).ProcessName)"
+  "bar first seen at: $seen ms$([Gesture]::Place); foreground now: $((Get-Process -Id ([Gesture]::ForegroundPid())).ProcessName)"
   Read-Focused
   $name = (Get-Process -Id ([Gesture]::ForegroundPid())).ProcessName
   if ($name -in 'SearchHost', 'StartMenuExperienceHost') { [Gesture]::Tap(0x1B); Start-Sleep -Milliseconds 300; if ((Get-Process -Id ([Gesture]::ForegroundPid())).ProcessName -in 'SearchHost', 'StartMenuExperienceHost') { [Gesture]::Tap(0x1B) } }
@@ -92,7 +102,7 @@ if ($Target -eq 'run') {
   $box = [Gesture]::GetForegroundWindow()
   [Gesture]::Chord(0x11, [uint16][char]'A'); [Gesture]::Tap(0x2E); Start-Sleep -Milliseconds 200
   $seen = Do-It
-  "bar first seen at: $seen ms"; Read-Focused
+  "bar first seen at: $seen ms$([Gesture]::Place)"; Read-Focused
   if ([Gesture]::GetForegroundWindow() -eq $box) { [Gesture]::Tap(0x1B) }
   return
 }
@@ -117,7 +127,7 @@ if ($Target -in 'explorer', 'explorer-search') {
   Start-Sleep -Milliseconds 700
   "focused before typing: $(Read-Focused)"
   $seen = Do-It
-  "bar first seen at: $seen ms"; Read-Focused
+  "bar first seen at: $seen ms$([Gesture]::Place)"; Read-Focused
   if ([Gesture]::GetForegroundWindow() -eq $handle) { [Gesture]::Tap(0x1B); Start-Sleep -Milliseconds 200 }
   # A window that is showing search results does not always leave when asked with a message: ask the shell too.
   try { $opened.Quit() } catch { [void][Gesture]::PostMessageW($handle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
@@ -143,7 +153,7 @@ if ($Target -eq 'console') {
   if ([Gesture]::GetForegroundWindow() -ne $handle) { 'lost the focus'; Stop-Process -Id $window.Id -Force -ErrorAction SilentlyContinue; return }
   if ($Shell -eq 'psreadline') { [Gesture]::Unicode("c' | Set-Content -Encoding UTF8 console-out.txt") } elseif ($Shell -eq 'cmd') { [Gesture]::Unicode('c> console-out.txt') } else { [Gesture]::Unicode('c') }
   [Gesture]::Tap(0x0D); Start-Sleep -Milliseconds 1500
-  "bar first seen at: $seen ms"
+  "bar first seen at: $seen ms$([Gesture]::Place)"
   if (Test-Path $out) { $bytes = [IO.File]::ReadAllBytes($out); "line read by the shell ($Terminal, $Shell): '$(([Text.Encoding]::UTF8.GetString($bytes)).Trim([char]0xFEFF, "`r", "`n", ' '))' bytes=$(($bytes | ForEach-Object { $_.ToString('X2') }) -join ' ')" } else { 'the shell wrote nothing' }
   Get-Process | Where-Object { $_.MainWindowTitle -like "*$title*" } | Stop-Process -Force -ErrorAction SilentlyContinue
   return
@@ -177,6 +187,6 @@ if ($Manual) {
   [Gesture]::Unicode('n'); [Gesture]::Tap(0x08); [Gesture]::Tap(0x08); [Gesture]::Unicode([string][char]0xF1); Start-Sleep -Milliseconds 400
   $seen = -2
 } else { $seen = Do-It }
-"bar first seen at: $seen ms"
+"bar first seen at: $seen ms$([Gesture]::Place)"
 if ($Target -eq 'web') { $window.Refresh(); "page text: $($window.MainWindowTitle)" } else { Read-Focused }
 "window pid $($window.Id)"
