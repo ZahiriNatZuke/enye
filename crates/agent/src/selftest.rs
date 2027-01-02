@@ -527,6 +527,27 @@ fn run_restricted() -> i32 {
         keyboard(&mut t, N, false);
         t.expect_text("and the gesture ends when the keyboard says so", "ṅ");
 
+        // Ctrl sent by a program and left down: the backspaces Enye sends would arrive as
+        // Ctrl+Backspace. The gesture must not start, and nothing must be sent.
+        let before = (app::counts().triggers, app::held_back());
+        t.key(enye_core::keys::VK_CONTROL, true);
+        pump(50);
+        app::feed_key(N, true);
+        app::feed_key(VK_SPACE, true);
+        pump(400);
+        let shown = bar::visible();
+        app::feed_key(VK_SPACE, false);
+        app::feed_key(N, false);
+        t.key(enye_core::keys::VK_CONTROL, false);
+        pump(100);
+        let after = (app::counts().triggers, app::held_back());
+        t.check(
+            "with a Ctrl that a program sent and left down, no gesture starts and nothing is sent",
+            !shown && after == before,
+            format!("bar {shown}, triggers and groups held back {before:?} then {after:?}"),
+        );
+        t.clear();
+
         // Nothing on disk: the picks are counted ("sort by usage" is on) and never saved, and a
         // damaged settings file is left where it is.
         pump(3600);

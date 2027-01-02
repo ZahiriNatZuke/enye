@@ -49,6 +49,9 @@ pub struct Status {
     pub listening: bool,
     /// It runs as administrator: it works inside elevated windows and writes nothing to disk.
     pub elevated: bool,
+    /// As administrator, there was nothing to read the settings as (the desktop belongs to
+    /// another account, or is not there yet): it works with the factory settings.
+    pub factory: bool,
     /// The last program in which Enye did not listen, and why. File name only.
     pub held: Option<(Held, String)>,
     /// What has happened since Enye started. Counts only: nothing of what was typed.
@@ -96,6 +99,7 @@ impl Status {
             (self.tray_icon, 't'),
             (self.listening, 'l'),
             (self.elevated, 'a'),
+            (self.factory, 'f'),
         ]
         .iter()
         .filter(|(on, _)| *on)
@@ -141,6 +145,7 @@ pub fn read(title: Option<&str>) -> Agent {
         tray_icon: flags.contains('t'),
         listening: flags.contains('l'),
         elevated: flags.contains('a'),
+        factory: flags.contains('f'),
         held,
         counts,
     })
@@ -158,6 +163,7 @@ mod tests {
             tray_icon: false,
             listening: false,
             elevated: true,
+            factory: true,
             held: Some((Held::WindowsGame, "Some Game.exe".to_string())),
             counts: Counts {
                 triggers: 12,

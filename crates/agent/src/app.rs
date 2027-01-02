@@ -61,6 +61,8 @@ static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 static TRAY_ICON: AtomicIsize = AtomicIsize::new(0);
 /// The icon is in the notification area right now.
 static TRAY_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Restricted, there was nothing to read the settings as the last time it was tried.
+static NO_READER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// A start of the settings window is in progress.
 static OPENING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// The counters file should be gone (the option is off) and could not be removed at start-up.
@@ -266,8 +268,16 @@ fn mods() -> Mods {
         // Caps Lock is always asked of Windows: forging it can only change the case of a letter.
         // SAFETY: plain query; the low bit is the toggle state.
         caps: unsafe { GetKeyState(VK_CAPITAL as i32) & 1 != 0 },
-        blocking: held(VK_CONTROL) || held(VK_MENU) || held(VK_LWIN) || held(VK_RWIN),
+        // Restricted, a modifier also counts when only Windows says it is down: a program can have
+        // sent it, and the backspaces Enye sends would arrive as Ctrl+Backspace. Believing a forged
+        // modifier can only stop a gesture.
+        blocking: held(VK_CONTROL) || held(VK_MENU) || held(VK_LWIN) || held(VK_RWIN) || (config::restricted() && modifier_down()),
     }
+}
+
+/// Ctrl, Alt or Win is down, as Windows says it: with keys sent by programs counted in.
+fn modifier_down() -> bool {
+    key_down(VK_CONTROL) || key_down(VK_MENU) || key_down(VK_LWIN) || key_down(VK_RWIN)
 }
 
 fn exclusive_fullscreen() -> bool {
@@ -362,7 +372,8 @@ pub fn send(outs: &[Out], place: HWND) -> bool {
                 batch.push(key_input(key.vk, key.scan, extended(key) | KEYEVENTF_KEYUP));
             }
         }
-        if !same_place(place) {
+        // Nor with Ctrl, Alt or Win down, whoever pressed them: a backspace would be another order.
+        if !same_place(place) || modifier_down() {
             HELD_BACK.fetch_add(1, Ordering::Relaxed);
             return false;
         }
@@ -662,6 +673,7 @@ fn publish() {
             tray_icon: TRAY_SHOWN.load(Ordering::Relaxed),
             listening: app.hook != 0,
             elevated: token::boundary(),
+            factory: NO_READER.load(Ordering::Relaxed),
             held: app.last_held.clone(),
             counts: app.counts,
         };
@@ -684,10 +696,15 @@ fn file_name(path: &str) -> String {
 /// The Start menu and the search panel are two programs that hand the keyboard to each other
 /// while the user types: for a gesture they are one place.
 fn start_surface(path: &str) -> bool {
-    matches!(
-        file_name(path).to_lowercase().as_str(),
-        "searchhost.exe" | "startmenuexperiencehost.exe" | "searchapp.exe" | "shellexperiencehost.exe"
-    )
+    // The ones that come with Windows, in its folder: a name alone is anybody's to take.
+    let windows = sys::windows_dir().to_lowercase();
+    let path = path.to_lowercase();
+    !windows.is_empty()
+        && path.strip_prefix(&windows).is_some_and(|rest| rest.starts_with('\\'))
+        && matches!(
+            file_name(&path).as_str(),
+            "searchhost.exe" | "startmenuexperiencehost.exe" | "searchapp.exe" | "shellexperiencehost.exe"
+        )
 }
 
 fn on_foreground(window: HWND) {
@@ -820,7 +837,8 @@ fn watchdog() {
     // A read whose announcement was lost (a full message queue) is taken here, so that reloading
     // never stays waiting for it.
     take_reloaded();
-    if unread {
+    // Settings that could not be read are tried again while somebody is at the computer.
+    if unread && active {
         reload();
     }
     // An icon that could not be added is tried again every time. One that is there is looked at
@@ -925,7 +943,9 @@ fn load_settings(dir: &std::path::Path) -> Option<(Config, config::LoadStatus)> 
     if !config::restricted() {
         return Some(config::load(dir));
     }
-    let rights = reading_rights()?;
+    let rights = reading_rights();
+    NO_READER.store(rights.is_none(), Ordering::Relaxed);
+    let rights = rights?;
     Some(config::load_restricted(token::read_as(
         rights,
         dir.join(config::CONFIG_FILE),
@@ -1063,6 +1083,22 @@ fn tray_remove() {
     TRAY_SHOWN.store(false, Ordering::Relaxed);
 }
 
+/// The path of this program. With more rights than the desktop, the real one, with links and
+/// junctions resolved: it is the one that was checked, and a junction can be pointed elsewhere.
+fn own_program() -> Option<PathBuf> {
+    let program = std::env::current_exe().ok()?;
+    if !token::boundary() {
+        return Some(program);
+    }
+    let real = std::fs::canonicalize(program).ok()?;
+    let text = real.to_string_lossy();
+    // `\\?\C:\...` as `C:\...`: the plain form is what other programs expect.
+    Some(match text.strip_prefix(r"\\?\") {
+        Some(plain) if plain.as_bytes().get(1) == Some(&b':') => PathBuf::from(plain),
+        _ => real.clone(),
+    })
+}
+
 fn open_settings() {
     let es = with_app(|app| spanish(&app.cfg)).unwrap_or(false);
     let tag = with_app(|app| sys::settings_tag(&app.dir)).unwrap_or(0);
@@ -1073,9 +1109,7 @@ fn open_settings() {
     if OPENING.swap(true, Ordering::Relaxed) {
         return;
     }
-    let exe = std::env::current_exe()
-        .ok()
-        .and_then(|path| path.parent().map(|dir| dir.join(SETTINGS_EXE)));
+    let exe = own_program().and_then(|path| path.parent().map(|dir| dir.join(SETTINGS_EXE)));
     // Starting a program can take a while (an antivirus reading a new file): not on the keyboard thread.
     let spawned = std::thread::Builder::new().spawn(move || {
         let found = exe.as_ref().is_some_and(|path| path.is_file());
@@ -1294,8 +1328,9 @@ pub fn init(resident: bool) -> Result<(), &'static str> {
         MAIN_HWND.store(hwnd, Ordering::Relaxed);
 
         let dir = config::config_dir();
-        // Restricted, with nobody to read the file as (another account, no Explorer): the defaults.
-        let (cfg, status) = load_settings(&dir).unwrap_or((Config::default().for_restricted(), config::LoadStatus::Missing));
+        // Restricted, with nobody to read the file as (the desktop is another account's, or the
+        // Explorer has not started yet): the defaults for now, and the read is tried again later.
+        let (cfg, status) = load_settings(&dir).unwrap_or((Config::default().for_restricted(), config::LoadStatus::Unreadable));
         let restricted = config::restricted();
         if token::boundary() {
             // This copy has more rights than the desktop, and the settings window, which does not,
@@ -1432,41 +1467,46 @@ fn start_with_more_rights() -> Option<i32> {
     if !sys::agent_running() {
         return None;
     }
-    match token::process_elevated(sys::agent_pid()) {
-        // The copy that runs has these rights too: a second start only opens the settings.
-        Some(true) => None,
-        Some(false) => {
-            let take_over = sys::ask(
-                "Enye ya está en marcha, pero sin permisos de administrador: así no funciona dentro de ventanas de administrador.\n\n¿Cerrarlo y abrir este en su lugar?",
-                "Enye is already running, but without administrator rights: it does not work inside administrator windows like that.\n\nClose it and open this one in its place?",
-            );
-            if !take_over {
-                return Some(1);
-            }
-            sys::close_agent();
-            let gone = (0..50).any(|_| {
-                std::thread::sleep(std::time::Duration::from_millis(100));
-                !sys::agent_running()
-            });
-            if gone {
-                // Its single-instance name is let go a moment after its window.
-                std::thread::sleep(std::time::Duration::from_millis(300));
-                return None;
-            }
-            sys::say(
-                "El Enye que estaba en marcha no se cerró. Ciérralo desde su icono y abre este otra vez.",
-                "The Enye that was running did not close. Exit it from its icon and open this one again.",
-            );
-            Some(1)
-        }
+    let (es, en) = match token::process_elevated(sys::agent_pid()) {
+        // The copy that runs has these rights and says it is restricted: a second start only opens
+        // the settings.
+        Some(true) if matches!(sys::agent_status(), enye_core::status::Agent::Running(status) if status.elevated) => return None,
+        // It has these rights and does not say so: a version from before this mode, with none of
+        // its restrictions.
+        Some(true) => (
+            "Hay un Enye de una versión anterior en marcha como administrador, sin las protecciones de este modo.\n\n¿Cerrarlo y abrir este en su lugar?",
+            "An Enye of an earlier version is running as administrator, without the protections of this mode.\n\nClose it and open this one in its place?",
+        ),
+        Some(false) => (
+            "Enye ya está en marcha, pero sin permisos de administrador: así no funciona dentro de ventanas de administrador.\n\n¿Cerrarlo y abrir este en su lugar?",
+            "Enye is already running, but without administrator rights: it does not work inside administrator windows like that.\n\nClose it and open this one in its place?",
+        ),
         None => {
             sys::say(
                 "Hay una ventana con el nombre de Enye que no se deja identificar, y Enye no puede arrancar mientras esté ahí. Cierra el programa que la creó.",
                 "There is a window with Enye's name that cannot be identified, and Enye cannot start while it is there. Close the program that made it.",
             );
-            Some(1)
+            return Some(1);
         }
+    };
+    if !sys::ask(es, en) {
+        return Some(1);
     }
+    sys::close_agent();
+    let gone = (0..50).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        !sys::agent_running()
+    });
+    if gone {
+        // Its single-instance name is let go a moment after its window.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        return None;
+    }
+    sys::say(
+        "El Enye que estaba en marcha no se cerró. Ciérralo desde su icono y abre este otra vez.",
+        "The Enye that was running did not close. Exit it from its icon and open this one again.",
+    );
+    Some(1)
 }
 
 /// `enye --check-folder`: whether this copy is where it may run as administrator. Exit code 0 if so.
@@ -1500,7 +1540,14 @@ pub fn run(open: bool) -> i32 {
             return code;
         }
     }
-    if init(true).is_err() {
+    if let Err(error) = init(true) {
+        if error != "already running" {
+            sys::say(
+                "Enye no pudo arrancar: Windows no le dejó crear sus ventanas.",
+                "Enye could not start: Windows did not let it create its windows.",
+            );
+            return 1;
+        }
         if token::boundary() && token::process_elevated(sys::agent_pid()) != Some(true) {
             // Enye's name is taken, and not by a copy with these rights: saying nothing would leave
             // the person believing the administrator mode is on.
@@ -1558,20 +1605,41 @@ pub fn print_state() -> i32 {
             let yes = |on: bool| if on { "yes" } else { "no" };
             println!("{state}");
             let program = sys::agent_exe_path();
-            // The folder the running copy reads, which is not this one's when they are two copies.
-            let settings = config::resolve_config_dir(
-                std::env::var_os("ENYE_CONFIG_DIR").map(PathBuf::from),
-                std::path::Path::new(&program).parent(),
-                std::env::var_os("APPDATA").map(PathBuf::from),
-            );
+            // Whether it really has administrator rights is asked of Windows: its title is text
+            // any program can write.
+            let elevated = token::agent_elevated() == Some(true);
             println!("program\t{program}");
-            println!("settings\t{}", settings.display());
+            // The folder the running copy reads, which is not this one's when they are two copies.
+            // With more rights than the desktop, nothing is looked up at a path that comes from
+            // another process, unless that process is an administrator copy in a protected folder.
+            let may_look = !token::boundary() || (elevated && token::protected(std::path::Path::new(&program)).is_ok());
+            if elevated && status.factory {
+                println!("settings\tthe factory ones: there is no desktop of this account to read them as");
+            } else if may_look {
+                let settings = config::resolve_config_dir(
+                    std::env::var_os("ENYE_CONFIG_DIR").map(PathBuf::from),
+                    std::path::Path::new(&program).parent(),
+                    std::env::var_os("APPDATA").map(PathBuf::from),
+                );
+                println!("settings\t{}", settings.display());
+            } else {
+                println!("settings\tnot looked up as administrator: the copy that runs is not a checked one");
+            }
             println!("listening\t{}", yes(status.listening));
-            println!("as administrator\t{}", yes(status.elevated));
-            if status.elevated {
-                println!("  reads\tits settings with the rights of the desktop, never its own; of \"my characters\", single letters only");
-                println!("  writes\tnothing: the usage counts live in memory");
-                println!("  keys\tonly those of the keyboard; keys sent by programs pass untouched");
+            match (status.elevated, elevated) {
+                (true, true) => {
+                    println!("as administrator\tyes");
+                    println!(
+                        "  reads\tits settings with the rights of the desktop, never its own; of \"my characters\", single letters only"
+                    );
+                    println!("  writes\tnothing: the usage counts live in memory");
+                    println!("  keys\tonly those of the keyboard; keys sent by programs pass untouched");
+                }
+                (false, true) => println!(
+                    "as administrator\tyes, without saying so: a version from before 0.3.0, with none of the protections of this mode"
+                ),
+                (true, false) => println!("as administrator\tno: its window says so, but its program does not have those rights"),
+                (false, false) => println!("as administrator\tno"),
             }
             println!("tray icon\t{}", yes(status.tray_icon));
             match status.held {

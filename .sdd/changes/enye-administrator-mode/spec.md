@@ -105,14 +105,18 @@ this; and between looking at the window in front and sending a key there is an i
   - Request: derived: a mode that behaves differently must say so
   - Verify: test status round trip; manual `elevated-check.ps1`
 - **REQ-014** — `scripts/install.ps1 -AllUsers -Zip <release zip> -Sha256 <value>`, from an elevated PowerShell,
-  copies the zip to a new folder inside Program Files, checks its SHA-256 there against the value given, unpacks it
-  there and moves the two programs to `<Program Files>\Enye`. It runs nothing from the download, takes its folders
+  takes only a zip that is already inside Program Files, with the file and every folder up to Program Files free of
+  links, owned by administrators and changeable by them alone; anything else is refused before the file is opened.
+  It reads the zip once, checks its SHA-256 in memory against the value given, and only then writes and unpacks it in
+  a new folder inside Program Files and moves the two programs to `<Program Files>\Enye`. No command runs before the
+  module path is limited to PowerShell's own and the system's. It runs nothing from the download, takes its folders
   from Windows and not from environment variables, writes the Start menu entry for all users, touches no user
   profile, keeps no previous version, and does not start Enye. From a normal PowerShell, or with a wrong value, it
-  refuses and changes nothing. With an Enye running it asks it to close through the copy already in Program Files
-  only, or refuses with a message. If it fails halfway, the previous installation stays as it was and what was
-  staged is removed. It sets the owner of the folder to administrators. `-AllUsers -Uninstall` removes the folder and
-  the entry. `enye.exe --check-folder`, which only reads, says whether its folder passes REQ-002.
+  refuses and changes nothing: an installed copy stays as it was and keeps running. With an Enye running it asks it to
+  close through the copy already in Program Files only, and only if that copy is protected, or refuses with a
+  message. If it fails halfway, the previous installation is put back and what was staged is removed; what cannot be
+  removed is named in a warning. It sets the owner of the folder to administrators. `-AllUsers -Uninstall` removes the
+  folder and the entry. `enye.exe --check-folder`, which only reads, says whether its folder passes REQ-002.
   - Request: derived: REQ-002 needs a supported way to get there (plan review 2.2)
   - Verify: cmd `scripts/install-check.ps1` in CI (the runner is an administrator): installs from a zip with the right value, refuses a wrong one leaving nothing behind, the installed `enye.exe --check-folder` passes and the one in the build folder does not, uninstall removes it
 - **REQ-015** — The guide (both languages), `SECURITY.md`, the READMEs and the changelog say how to use Enye as

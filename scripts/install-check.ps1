@@ -86,6 +86,16 @@ try {
         Compress-Archive -Path $packed -DestinationPath $zip
         $sum = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
 
+        $said = InstallAll @{ Zip = $zip; Sha256 = $sum }
+        Check 'for all users: a zip in a folder other programs can change is refused before it is opened' (-not (Test-Path $all) -and $said -match 'has to be in a folder inside Program Files' -and (Leftovers) -eq 0) $said
+
+        # As the guide says: the zip goes to a folder inside Program Files, owned by the administrators group.
+        $download = Join-Path $programFiles 'Enye-check-download'
+        New-Item -ItemType Directory -Force $download | Out-Null
+        Copy-Item -LiteralPath $zip -Destination $download
+        & icacls.exe $download /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
+        $zip = Join-Path $download (Split-Path $zip -Leaf)
+
         $said = InstallAll @{ Zip = $zip; Sha256 = ('0' * 64) }
         Check 'for all users: a zip that is not the one of the given SHA-256 is not installed' (-not (Test-Path $all) -and $said -match 'Nothing was installed' -and (Leftovers) -eq 0) $said
 
@@ -100,10 +110,16 @@ try {
         Check 'for all users: the Start menu entry is the one of every user' ((Test-Path $allLink) -and $link.TargetPath -eq "$all\enye.exe" -and $link.Arguments -eq '--open') "$($link.TargetPath) $($link.Arguments)"
         Check 'for all users: Enye was not started' (-not (Get-Process enye -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$all\*" }))
 
+        # With a copy installed, a wrong value must leave that copy exactly as it was.
+        Set-Content "$all\from-before.txt" 'the program that was installed'
+        $said = InstallAll @{ Zip = $zip; Sha256 = ('0' * 64) }
+        Check 'for all users: a wrong SHA-256 leaves the installed copy untouched' ((Test-Path "$all\from-before.txt") -and (Test-Path "$all\enye.exe") -and (Test-Path "$all\enye-settings.exe") -and $said -match 'Nothing was installed' -and (Leftovers) -eq 0) $said
+
         # An update while that copy runs: it is asked to leave, by itself, and no previous version is kept.
         Start-Process "$all\enye.exe"; Start-Sleep -Milliseconds 1500
         $ran = [bool](Get-Process enye -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$all\*" })
-        Set-Content "$all\from-before.txt" 'the program that was installed'
+        $said = InstallAll @{ Zip = $zip; Sha256 = ('0' * 64) }
+        Check 'for all users: a wrong SHA-256 does not even close the copy that runs' ($ran -and [bool](Get-Process enye -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$all\*" }) -and (Test-Path "$all\from-before.txt") -and (Leftovers) -eq 0) $said
         $said = InstallAll @{ Zip = $zip; Sha256 = $sum }
         Check 'for all users: an update closes the installed copy and keeps nothing of the previous one' ($ran -and -not (Test-Path "$all\from-before.txt") -and (Test-Path "$all\enye.exe") -and (Leftovers) -eq 0 -and -not (Get-Process enye -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$all\*" })) "ran before $ran | $said"
 
@@ -112,6 +128,7 @@ try {
         try { $said = InstallAll @{ Zip = $zip; Sha256 = $sum } } finally { $held.Close() }
         Check 'for all users: a failure halfway leaves the previous program in place' ((Test-Path "$all\from-before.txt") -and (Test-Path "$all\enye.exe") -and $said -match 'THREW' -and (Leftovers) -eq 0) $said
 
+        Remove-Item -LiteralPath $download -Recurse -Force
         $said = InstallAll @{ Uninstall = $true }
         Check 'for all users: uninstalling removes the program and its Start menu entry' (-not (Test-Path $all) -and -not (Test-Path $allLink)) $said
     }
