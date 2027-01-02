@@ -82,7 +82,8 @@ try {
   const saved = () => sleep(450);
   const type = (selector, text) => ev(`(() => { const i = document.querySelector('${selector}'); i.focus(); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
   const focused = () => ev(`(() => { const a = document.activeElement; return a.dataset.fid || a.getAttribute('aria-label') || a.textContent || a.tagName; })()`);
-  const note = () => ev(`document.querySelector('.note')?.textContent || ''`);
+  // The words of the remark, without the icon in front of them.
+  const note = () => ev(`(document.querySelector('.note > span:not(.icon)') || document.querySelector('.note'))?.textContent || ''`);
   const click = fid => ev(`(() => { const c = document.querySelector('[data-fid="${fid}"]'); c.focus(); c.click(); })()`);
   const key = (name, extra = '') => ev(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '${name}', bubbles: true, cancelable: true${extra} }))`);
   /** Picks a choice of a drop-down list with the mouse, by its visible text. */
@@ -144,7 +145,9 @@ try {
   await key('c'); await sleep(50);
   const typed = await ev(`document.querySelector('.option.active')?.textContent || ''`);
   await key('Tab'); await saved();
-  check('typing a letter jumps to the choice that starts with it, and Tab takes it', typed === 'Claro' && config().theme === 'light', typed + ' / ' + config().theme);
+  check('typing a letter jumps to the choice that starts with it, and Tab closes the list without taking it', typed === 'Claro' && config().theme === 'dark' && !(await ev(`!!document.querySelector('.listbox')`)), typed + ' / ' + config().theme);
+  await click('sel-theme'); await sleep(50); await key('c'); await key('Enter'); await saved();
+  check('Enter takes the choice that was typed', config().theme === 'light', config().theme);
 
   // What people asked for and already existed is on the first page.
   await click('tg-holdOnly'); await saved();
@@ -154,6 +157,13 @@ try {
   await click('tg-sortByUsage'); await saved();
   check('"sort by usage" is on the first page too', config().sortByUsage === false);
   await click('tg-sortByUsage'); await saved();
+  const holdEntry = await ev(`document.querySelector('[data-fid="tg-holdOnly"]').closest('.card').querySelector('.card-desc').textContent`);
+  check('the entry for "just hold the letter" says the activation key in use', holdEntry.includes('(ahora: Espacio)'), holdEntry);
+  await click('go-activation'); await sleep(120);
+  const wentTo = await ev(`document.querySelector('h1').textContent`);
+  await go('general'); await click('go-bar'); await sleep(120);
+  check('both entries lead to the page where the setting lives', wentTo === 'Activación' && (await ev(`document.querySelector('h1').textContent`)) === 'Barra', wentTo);
+  await go('general');
 
   // The state of Enye is said on the page, with what to do about it.
   await ev(`state.agent = { ...state.agent, state: 'paused', trayIcon: true }; render(); 1`);

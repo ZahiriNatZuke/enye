@@ -39,7 +39,10 @@ impl Usage {
         let text = if patient {
             crate::config::read_text(&path, 256 * 1024)
         } else {
-            std::fs::read_to_string(&path)
+            match std::fs::metadata(&path) {
+                Ok(meta) if meta.len() > 256 * 1024 => Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "file too big")),
+                _ => std::fs::read_to_string(&path),
+            }
         };
         match text {
             Ok(text) => Some(

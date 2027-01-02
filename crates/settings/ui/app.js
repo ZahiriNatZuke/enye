@@ -184,7 +184,7 @@ function disable(node) {
 }
 
 function card(title, desc, control, options = {}) {
-  const id = typeof desc === "string" ? `desc-${++descriptions}` : null;
+  const id = desc ? `desc-${++descriptions}` : null;
   const node = el("div", { class: "card" + (options.sub ? " sub" : "") },
     options.icon && icon(options.icon),
     el("div", { class: "card-text" }, el("div", { class: "card-title" }, title), desc && el("div", { class: "card-desc", id }, desc)),
@@ -247,11 +247,16 @@ function showList(button, choices, value, onpick, label) {
   const scrolled = document.getElementById("page").scrollTop;
   openList = { fid, button, layer, choices, value, onpick, scrolled, active: -1, typed: "", typedAt: 0 };
   setActive(Math.max(0, choices.findIndex(([choice]) => choice === value)), true);
+  // Opening shows the chosen one; the ring waits for the first key that moves.
+  openList.layer.classList.remove("keys");
 }
 
 function setActive(index, scroll) {
   const list = openList;
-  if (!list || index === list.active) return;
+  if (!list) return;
+  // The ring is for the keyboard; the mouse has its pointer to say where it is.
+  list.layer.classList.toggle("keys", scroll);
+  if (index === list.active) return;
   list.layer.children[list.active]?.classList.remove("active");
   list.active = index;
   const option = list.layer.children[index];
@@ -305,8 +310,8 @@ function listKey(event, button, choices, value, onpick, label) {
     event.preventDefault();
     pickOption(openList.active);
   } else if (key === "Tab") {
-    // As in the system's own lists: the highlighted choice is taken and the focus moves on.
-    pickOption(openList.active);
+    // The focus moves on and the list closes; looking at the choices does not change the value.
+    closeList();
   } else if (typing) {
     event.preventDefault();
     typeAhead(key);
@@ -347,7 +352,7 @@ function slider(key, min, max, label) {
 
 const note = key => (transient.undo?.key === key
   ? el("div", { class: "note" }, transient.undo.text, el("button", { class: "link", "data-fid": "undo", onclick: undoLast }, t("undo")))
-  : transient.notes[key] && el("div", { class: "note", "data-note": key }, transient.notes[key]));
+  : transient.notes[key] && el("div", { class: "note refused", "data-note": key }, icon("warning"), el("span", null, transient.notes[key])));
 
 /** Puts back the settings as they were before the last removal or import. */
 function undoLast() {
@@ -372,6 +377,7 @@ function forget(key) {
   if (!transient.notes[key]) return;
   delete transient.notes[key];
   document.querySelector(`[data-note="${key}"]`)?.remove();
+  document.querySelectorAll('input[aria-invalid="true"]').forEach(input => input.removeAttribute("aria-invalid"));
 }
 
 /** A text box whose half-typed content survives a redraw and a change of page. */
@@ -393,6 +399,8 @@ function addRow(key, placeholder, extra) {
   const items = state.config[key];
   const fid = "add-" + key;
   const input = draftInput(fid, { placeholder, "aria-label": placeholder, maxLength: 260 });
+  // What is still in the box is what was not taken; a remark about something already added marks nothing.
+  if (transient.notes[key] && transient.drafts[fid]) input.setAttribute("aria-invalid", "true");
   const refuse = text => {
     tell(key, text);
     Object.assign(transient, { focus: fid, text: input.value });
@@ -477,6 +485,9 @@ function keyCaps(names) {
 
 // ---- Pages -----------------------------------------------------------------
 
+const triggerNames = () => ({ space: t("trSpace"), arrows: t("trArrows"), both: t("trBoth"), hold: t("trHold") });
+/** A link, after a description, to the page where the setting lives with its neighbours. */
+const pageLink = id => el("button", { class: "link", "data-fid": "go-" + id, onclick: () => { transient.focus = "@page"; goTo(id); } }, t("goTo")(t(TITLES[id])));
 const banner = (text, ...actions) => el("div", { class: "banner" }, icon("warning"), el("div", { class: "banner-text" }, text), actions);
 const action = (fid, text, onclick, accent) => el("button", { class: "button" + (accent ? " accent" : ""), "data-fid": fid, onclick }, text);
 
@@ -520,8 +531,10 @@ const pages = {
           [["auto", t("themeAuto")], ["light", t("themeLight")], ["dark", t("themeDark")]], v => change({ theme: v }), t("theme"), "sel-theme"))),
       el("h2", null, t("commonTitle")),
       el("div", { class: "group" },
-        card(t("trHold"), t("holdOnlyDesc"), toggle(hold, setHoldOnly, t("trHold"), "tg-holdOnly")),
-        toggleCard("sortByUsage", "sortUsage", t("sortUsageDesc"))),
+        card(t("trHold"), el("span", null, t("holdOnlyDesc"), hold ? "" : " " + t("triggerNow")(triggerNames()[state.config.trigger]), ".", pageLink("activation")),
+          toggle(hold, setHoldOnly, t("trHold"), "tg-holdOnly")),
+        card(t("sortUsage"), el("span", null, t("sortUsageDesc"), pageLink("bar")),
+          toggle(state.config.sortByUsage, v => change({ sortByUsage: v }), t("sortUsage"), "tg-sortByUsage"))),
     ];
   },
 
