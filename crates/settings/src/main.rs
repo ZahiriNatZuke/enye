@@ -1,6 +1,8 @@
 //! Settings window of Enye. It edits the configuration file and tells the agent to reload it.
 #![windows_subsystem = "windows"]
 
+mod updates;
+
 use std::path::PathBuf;
 
 use enye_core::config::{self, Config};
@@ -364,14 +366,36 @@ fn start_agent() -> bool {
     agent_path().is_some_and(|path| std::process::Command::new(path).spawn().is_ok())
 }
 
-/// Opens the guide in the default browser, through the system's own `explorer.exe`.
-#[tauri::command]
-fn open_guide() -> bool {
+/// Opens one of the two addresses of this program in the default browser, through the system's own `explorer.exe`.
+fn open_address(address: &'static str) -> bool {
     let Some(root) = std::env::var_os("SystemRoot") else { return false };
     std::process::Command::new(PathBuf::from(root).join("explorer.exe"))
-        .arg(GUIDE_URL)
+        .arg(address)
         .spawn()
         .is_ok()
+}
+
+#[tauri::command]
+fn open_guide() -> bool {
+    open_address(GUIDE_URL)
+}
+
+#[tauri::command]
+fn open_releases() -> bool {
+    open_address(updates::RELEASES_PAGE)
+}
+
+/// Both wait for the network, so they run outside the thread that draws the window.
+#[tauri::command(async)]
+fn find_update() -> Result<updates::Found, String> {
+    updates::find()
+}
+
+#[tauri::command(async)]
+fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    updates::install()?;
+    app.exit(0);
+    Ok(())
 }
 
 /// The window was minimised and has nothing unsaved: with Enye running and its icon in the
@@ -435,10 +459,23 @@ fn main() {
         return;
     }
     let tag = sys::settings_tag(&config::config_dir());
-    if !sys::single_instance(&format!("Local\\EnyeSettings-{tag:016x}")) {
+    let name = format!("Local\\EnyeSettings-{tag:016x}");
+    let mut alone = sys::single_instance(&name);
+    // After an update the window that installed it is still ending: it is waited for, not brought back.
+    if std::env::args().nth(1).as_deref() == Some(updates::UPDATED) {
+        for _ in 0..100 {
+            if alone {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            alone = sys::single_instance(&name);
+        }
+    }
+    if !alone {
         sys::show_settings_window(tag);
         return;
     }
+    updates::clean_up();
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             load_state,
@@ -456,7 +493,10 @@ fn main() {
             close_to_tray,
             open_guide,
             set_window_theme,
-            page_ready
+            page_ready,
+            open_releases,
+            find_update,
+            install_update
         ])
         .on_window_event(|window, event| {
             // Minimising asks the page, which knows whether something is still unsaved or half typed.

@@ -5,7 +5,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.3.1] - 2027-01-02
+## [0.4.0] - 2027-01-02
+
+### Added
+
+- **Check for updates**, in the settings window: when it opens (it can be turned off) or with a button in About. It
+  downloads the new version only when asked, checks its signature, replaces the programs and opens again. If anything
+  fails everything stays as it was. `enye.exe` still has no network code.
+- The programs say who publishes them, and the installer adds Enye to the list of installed programs of Windows, with
+  its version and its uninstall.
 
 ### Fixed
 

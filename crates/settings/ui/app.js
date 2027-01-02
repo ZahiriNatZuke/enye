@@ -33,7 +33,7 @@ let openList = null;
 let renderWhenListCloses = false;
 /** Things that live only while the window is open: open lists, messages, what to focus next. */
 let transient = {
-  picker: null, importMessage: "", importConfirm: false, customKey: "a", error: "", notes: {}, undo: null, starting: false, focus: null, text: null,
+  update: {}, picker: null, importMessage: "", importConfirm: false, customKey: "a", error: "", notes: {}, undo: null, starting: false, focus: null, text: null,
   drafts: {}, saveFailed: "", unapplied: false, added: null, holdBefore: "space",
 };
 
@@ -708,7 +708,9 @@ const pages = {
     const ask = on => { transient.importConfirm = on; transient.focus = on ? "import-cancel" : "import"; render(); };
     return [
       el("div", { class: "group" },
-        card("Enye", `${t("version")} ${state.version}`, null),
+        card("Enye", [`${t("version")} ${state.version}`, transient.update.note && ` · ${t(transient.update.note)}`].filter(Boolean).join(""),
+          el("button", { class: "button", "data-fid": "find-update", disabled: transient.update.busy, onclick: () => findUpdate(true) }, t("updateFind"))),
+        toggleCard("checkUpdates", "updateAuto", t("updateAutoDesc")),
         card(t("guide"), t("guideDesc"), action("guide", t("open"), openGuide)),
         state.powertoysFound && card(t("importTitle"), confirming ? t("importConfirm") : transient.importMessage || t("importDesc"), confirming
           ? [el("button", { class: "button accent", "data-fid": "import-replace", onkeydown: once, onclick: importPowerToys }, t("importReplace")),
@@ -731,6 +733,47 @@ const pages = {
     ];
   },
 };
+
+// ---- Updates ---------------------------------------------------------------
+
+/** What was found, over every page, until it is installed or put off. */
+function updateBanner() {
+  const { version, busy, failed } = transient.update;
+  if (!version) return null;
+  const text = busy ? t("updateBusy") : failed ? t("updateFailed") : t("updateFound")(version);
+  return el("div", { class: "banner quiet", role: "status" }, icon("info"), el("div", { class: "banner-text" }, text), !busy && [
+    action("update-later", t("updateLater"), () => { transient.update = {}; transient.focus = "@page"; render(); }),
+    failed ? action("update-page", t("updatePage"), async () => { if (!(await invoke("open_releases"))) fail("actionError"); })
+      : action("update-now", t("updateNow"), installUpdate, true),
+  ]);
+}
+
+/** `asked`: the person pressed the button, so "nothing new" and a failure are said too. */
+async function findUpdate(asked) {
+  if (transient.update.busy || transient.update.version) return;
+  transient.update = { note: asked ? "updateLooking" : "" };
+  if (asked) render();
+  try {
+    const { version } = await invoke("find_update");
+    transient.update = { version, note: version || !asked ? "" : "updateNone" };
+  } catch {
+    transient.update = { note: asked ? "updateNoAnswer" : "" };
+  }
+  if (asked && transient.update.note) announce(t(transient.update.note));
+  if (asked || transient.update.version) render();
+}
+
+async function installUpdate() {
+  const { version } = transient.update;
+  transient.update = { version, busy: true };
+  render();
+  try {
+    await invoke("install_update");
+  } catch {
+    transient.update = { version, failed: true };
+    render();
+  }
+}
 
 // ---- Actions ---------------------------------------------------------------
 
@@ -1006,6 +1049,7 @@ function render() {
     : [
       transient.saveFailed && el("div", { class: "banner error", role: "alert" }, icon("error"),
         el("div", { class: "banner-text" }, `${t("saveError")} (${transient.saveFailed})`), action("retry-save", t("retry"), () => { transient.focus = "@page"; save(); })),
+      updateBanner(),
       transient.error && el("div", { class: "banner error", role: "alert" }, icon("error"), el("div", { class: "banner-text" }, transient.error),
         el("button", { class: "icon-button", "data-fid": "close-error", title: t("close"), "aria-label": t("close"), onclick: closeError }, icon("close"))),
       // The undo of a change made on another page stays within reach.
@@ -1038,6 +1082,7 @@ async function boot() {
   // The window is hidden until now. Asking for a size makes the browser lay the page out first.
   document.body.getBoundingClientRect();
   await invoke("page_ready");
+  if (state.config.checkUpdates && !state.configUnreadable) findUpdate(false);
 }
 
 boot();

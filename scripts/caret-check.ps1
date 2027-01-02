@@ -69,7 +69,8 @@ function Test-Gesture([string]$name, [int]$process, [switch]$Panel) {
   $over = $b.left -lt $f.Right -and $b.right -gt $f.Left -and $b.bottom -gt $f.Top - 40 -and $b.top -lt $f.Bottom + 40
   if ($Panel) {
     $apart = $b.right -le $w.left -or $b.left -ge $w.right -or $b.bottom -le $w.top -or $b.top -ge $w.bottom
-    $near = [Math]::Max([Math]::Max($b.left - $f.Right, $f.Left - $b.right), 0) -lt 120 -and [Math]::Max([Math]::Max($b.top - $f.Bottom, $f.Top - $b.bottom), 0) -lt 120
+    # Right at one of its sides, and not in the fixed place.
+    $near = [Math]::Max([Math]::Max($b.left - $w.right, $w.left - $b.right), [Math]::Max($b.top - $w.bottom, $w.top - $b.bottom)) -le 20
     $good = $shown -and $apart -and $near
   } else { $good = $shown -and $over }
   if (-not $good) { $script:failed = $true }
@@ -101,9 +102,9 @@ try {
     if ($settings.HasExited -or $settings.MainWindowHandle -eq 0) { 'SKIP  webview: no WebView2 window here'; return }
     [void][Desk]::Front($settings.MainWindowHandle)
     $root = $UIA::FromHandle($settings.MainWindowHandle)
-    for ($i = 0; $i -lt 15 -and -not $page; $i++) { $page = Find-Elements $root 'Button' | Where-Object { $_.Current.Name -match '^Games' } | Select-Object -First 1; Start-Sleep -Milliseconds 400 }
+    for ($i = 0; $i -lt 15 -and -not $page; $i++) { $page = Find-Elements $root 'Button' | Where-Object { $_.Current.Name -match '^Characters' } | Select-Object -First 1; Start-Sleep -Milliseconds 400 }
     Invoke-Element $page; Start-Sleep -Milliseconds 800
-    (Find-Elements $root 'Edit' | Select-Object -First 1).SetFocus(); Start-Sleep -Milliseconds 500
+    (Find-Elements $root 'Edit' | Where-Object { $_.Current.IsEnabled } | Select-Object -Last 1).SetFocus(); Start-Sleep -Milliseconds 500
     Test-Gesture 'webview' $settings.Id
     Stop-Process -Id $settings.Id
   }

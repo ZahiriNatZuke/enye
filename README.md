@@ -96,7 +96,7 @@ JavaScript that only lives while it is open).
 
 Enye is at its first public versions. It is tested on Windows 11. Every change is also run automatically on Windows
 Server 2022, which is the Windows 10 generation; a Windows 10 desktop itself has not been tried.
-There is no installer and no automatic update yet. Known limits are listed in
+Updates are offered in the settings window and installed only when you say so. Known limits are listed in
 [Troubleshooting](https://github.com/ZahiriNatZuke/enye/wiki/Troubleshooting).
 
 ## Contributing and security

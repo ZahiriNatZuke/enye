@@ -34,11 +34,13 @@ it checks when it starts.
 - It opens other processes only with the right to read their executable path, never their memory. As administrator it
   also opens the process that draws the desktop, to borrow its normal rights, and that of another running Enye, to
   know whether it has administrator rights.
-- It has no telemetry, no crash reports and no automatic update.
+- It has no telemetry, no crash reports, and nothing is installed without you pressing **Update**.
 
 The settings window (`enye-settings.exe`) is a separate program that only runs while it is open. It is built with
-Tauri and the WebView2 runtime of Windows, loads only its own files and Enye's own code makes no requests to the
-internet. WebView2 is Microsoft's browser engine and can make connections of its own (for example to update its
+Tauri and the WebView2 runtime of Windows, loads only its own files and makes one kind of
+request: when it opens, or when you press **Check for updates**, it asks GitHub which version is the latest, with the
+`curl.exe` of Windows and nothing about you or your PC. Turn it off in **About → Check when this window opens**. An
+update is used only if it carries the signature of the releases for that version and that file. WebView2 is Microsoft's browser engine and can make connections of its own (for example to update its
 components); Enye starts it with its background networking turned off, but cannot promise for it.
 
 ## How it is built

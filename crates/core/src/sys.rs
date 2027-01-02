@@ -485,7 +485,12 @@ pub fn single_instance(name: &str) -> bool {
     // SAFETY: NUL-terminated name; the handle is kept open on purpose for the life of the process.
     unsafe {
         let mutex = CreateMutexW(std::ptr::null(), 0, wide(name).as_ptr());
-        mutex != 0 && GetLastError() != ERROR_ALREADY_EXISTS
+        let taken = GetLastError() == ERROR_ALREADY_EXISTS;
+        if mutex != 0 && taken {
+            // Somebody else's: holding it too would keep the name taken after they end.
+            CloseHandle(mutex);
+        }
+        mutex != 0 && !taken
     }
 }
 

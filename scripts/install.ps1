@@ -193,6 +193,7 @@ $source = if ($Source) { (Resolve-Path -LiteralPath $Source).Path } else { Join-
 $target = Join-Path $env:LOCALAPPDATA 'Programs\Enye'
 $agent = Join-Path $target 'enye.exe'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$listKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Enye'
 $approvedKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
 $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Enye.lnk'
 $programs = 'enye.exe', 'enye-settings.exe'
@@ -213,6 +214,7 @@ if ($Uninstall) {
     Stop-Enye
     Remove-ItemProperty -Path $runKey -Name 'Enye' -ErrorAction SilentlyContinue
     Remove-ItemProperty -Path $approvedKey -Name 'Enye' -ErrorAction SilentlyContinue
+    Remove-Item -Path $listKey -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $shortcut -Force -ErrorAction SilentlyContinue
     foreach ($folder in $target, "$target.previous", "$target.new", (Join-Path $env:LOCALAPPDATA 'dev.enye.settings')) {
         if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
@@ -236,6 +238,8 @@ foreach ($name in $programs) { Copy-Item -LiteralPath (Join-Path $source $name) 
 # A folder unzipped from a download carries the "came from the internet" mark, which makes Windows ask
 # before running a program. The installed copies do not carry it. This script checks nothing about the
 # programs: verify the download first, as the guide says.
+# This script goes along, for the "Uninstall" of the list of installed programs.
+Copy-Item -LiteralPath $PSCommandPath -Destination (Join-Path $staged 'install.ps1') -Force
 Get-ChildItem -LiteralPath $staged -File | ForEach-Object { Unblock-File -LiteralPath $_.FullName }
 
 $wasRunning = [bool](Get-Installed | Where-Object { $_.ProcessName -eq 'enye' })
@@ -254,6 +258,21 @@ catch {
     if ($wasRunning -and (Test-Path -LiteralPath $agent)) { Start-Process -FilePath $agent }
     throw "Enye could not be installed and the previous one was put back: $($_.Exception.Message)"
 }
+
+# The list of installed programs of Windows: who publishes it, which version it is and how to remove it.
+try {
+    New-Item -Path $listKey -Force | Out-Null
+    $powershell = Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\v1.0\powershell.exe'
+    $entry = @{
+        DisplayName = 'Enye'; Publisher = 'Enye'; DisplayIcon = $agent; InstallLocation = $target
+        DisplayVersion = (Get-Item -LiteralPath $agent).VersionInfo.ProductVersion
+        URLInfoAbout = 'https://github.com/ZahiriNatZuke/enye'
+        UninstallString = "`"$powershell`" -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $target 'install.ps1')`" -Uninstall"
+    }
+    foreach ($name in $entry.Keys) { Set-ItemProperty -Path $listKey -Name $name -Value $entry[$name] }
+    foreach ($name in 'NoModify', 'NoRepair') { Set-ItemProperty -Path $listKey -Name $name -Value 1 -Type DWord }
+}
+catch { Write-Warning "Enye could not be added to the list of installed programs: $($_.Exception.Message)" }
 
 # Start menu: opening Enye from there starts it if needed and shows its settings, which is also the way back
 # to them when the icon next to the clock is hidden.

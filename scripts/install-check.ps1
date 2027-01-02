@@ -42,6 +42,10 @@ try {
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $menu 'Enye.lnk'))
     Check 'the Start menu entry starts Enye and shows its settings' ($link.TargetPath -eq "$target\enye.exe" -and $link.Arguments -eq '--open') "$($link.TargetPath) $($link.Arguments)"
 
+    $list = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Enye'
+    $entry = Get-ItemProperty $list -ErrorAction SilentlyContinue
+    Check 'Windows lists it with its publisher and version' ($entry.Publisher -eq 'Enye' -and $entry.DisplayVersion -eq (Get-Item "$target\enye.exe").VersionInfo.ProductVersion) "$($entry.Publisher) $($entry.DisplayVersion)"
+
     Set-Content "$target\from-before.txt" 'the program that was installed'
     $said = Install 'NoStart'
     Check 'an update leaves nothing of the previous program' (-not (Test-Path "$target.previous") -and -not (Test-Path "$target.new") -and (Test-Path "$target\enye.exe") -and -not (Test-Path "$target\from-before.txt")) $said
@@ -55,6 +59,7 @@ try {
     Check 'and no Enye was left running by a check that asked for none' (-not (Get-Process enye -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$root\*" }))
 
     $said = Install 'Uninstall'
+    Check 'and the entry of the list of installed programs' (-not (Test-Path $list))
     Check 'uninstalling removes the program, what it kept aside and the Start menu entry' (-not (Test-Path $target) -and -not (Test-Path "$target.previous") -and -not (Test-Path "$target.new") -and -not (Test-Path (Join-Path $menu 'Enye.lnk'))) $said
 
     # The copy that is to be run as administrator: from the release zip into Program Files. It writes in the real
