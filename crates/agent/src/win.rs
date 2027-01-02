@@ -345,6 +345,10 @@ extern "system" {
     pub fn FindWindowW(class: *const u16, title: *const u16) -> HWND;
     pub fn IsIconic(hwnd: HWND) -> i32;
     pub fn GetLastInputInfo(info: *mut LASTINPUTINFO) -> i32;
+    pub fn GetWindowThreadProcessId(hwnd: HWND, process: *mut u32) -> u32;
+    pub fn ClientToScreen(hwnd: HWND, point: *mut POINT) -> i32;
+    pub fn GetWindowRect(hwnd: HWND, rect: *mut RECT) -> i32;
+    pub fn MonitorFromRect(rect: *const RECT, flags: u32) -> HANDLE;
     pub fn AllowSetForegroundWindow(process: u32) -> i32;
     pub fn ChangeWindowMessageFilterEx(hwnd: HWND, message: u32, action: u32, result: *mut c_void) -> i32;
 }

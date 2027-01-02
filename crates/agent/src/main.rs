@@ -3,6 +3,7 @@
 
 mod app;
 mod bar;
+mod caret;
 mod selftest;
 mod win;
 

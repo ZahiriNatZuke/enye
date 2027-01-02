@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 
 use enye_core::config::{Position, Theme};
+use enye_core::place::{self, Rect};
 use enye_core::sys::{read_user_dword, wide};
 use enye_core::tables::describe;
 
@@ -12,6 +13,7 @@ const CLASS: &str = "EnyeBar";
 /// Upper bound of the bar width in pixels, whatever the configuration asks for.
 const MAX_WIDTH: i32 = 6000;
 
+#[derive(Clone, Copy)]
 pub struct Look {
     pub position: Position,
     pub describe: bool,
@@ -50,6 +52,8 @@ struct Bar {
     colors: Colors,
     /// The bitmap matches the current layout (false after a failed allocation).
     drawable: bool,
+    /// How the bar on screen was asked for, to place it again when the caret is found late.
+    look: Option<Look>,
 }
 
 thread_local! {
@@ -402,15 +406,31 @@ pub fn create() -> bool {
             describe: false,
             colors: colors(Theme::Auto),
             drawable: false,
+            look: None,
         };
         BAR.with(|cell| *cell.borrow_mut() = Some(bar));
     }
     true
 }
 
+/// Work area, whole area and DPI of a monitor.
+fn monitor_metrics(monitor: HANDLE) -> (RECT, RECT, u32) {
+    // SAFETY: the struct carries its size and is zero-initialised first.
+    unsafe {
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        GetMonitorInfoW(monitor, &mut info);
+        let (mut dpi_x, mut dpi_y) = (96u32, 96u32);
+        if GetDpiForMonitor(monitor, 0, &mut dpi_x, &mut dpi_y) != 0 {
+            dpi_x = 96;
+        }
+        (info.rcWork, info.rcMonitor, dpi_x.clamp(48, 960))
+    }
+}
+
 /// Work area and DPI of the monitor where the user is typing.
 fn active_monitor() -> (RECT, u32) {
-    // SAFETY: every struct carries its size and is zero-initialised first.
+    // SAFETY: the struct carries its size and is zero-initialised first.
     unsafe {
         let mut gui: GUITHREADINFO = std::mem::zeroed();
         gui.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
@@ -420,23 +440,59 @@ fn active_monitor() -> (RECT, u32) {
         } else {
             GetForegroundWindow()
         };
-        let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
-        let mut info: MONITORINFO = std::mem::zeroed();
-        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-        GetMonitorInfoW(monitor, &mut info);
-        let (mut dpi_x, mut dpi_y) = (96u32, 96u32);
-        if GetDpiForMonitor(monitor, 0, &mut dpi_x, &mut dpi_y) != 0 {
-            dpi_x = 96;
-        }
-        (info.rcWork, dpi_x.clamp(48, 960))
+        let (work, _, dpi) = monitor_metrics(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST));
+        (work, dpi)
     }
 }
 
-pub fn show(chars: Vec<String>, selected: Option<usize>, look: Look) {
-    let (work, dpi) = active_monitor();
+fn to_rect(r: RECT) -> Rect {
+    Rect {
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
+    }
+}
+
+/// The monitor of a caret, if the caret can be believed: (work area, DPI).
+fn caret_monitor(caret: Rect) -> Option<(RECT, u32)> {
+    let around = RECT {
+        left: caret.left,
+        top: caret.top,
+        right: caret.right,
+        bottom: caret.bottom,
+    };
+    // SAFETY: a valid rectangle of ours.
+    let monitor = unsafe { MonitorFromRect(&around, MONITOR_DEFAULTTONEAREST) };
+    let (work, whole, dpi) = monitor_metrics(monitor);
+    place::usable(caret, to_rect(whole)).then_some((work, dpi))
+}
+
+/// Moves the bar on screen next to a caret that was found after the bar was shown.
+pub fn move_to_caret(caret: Rect) {
+    let again = BAR.with(|cell| {
+        let guard = cell.try_borrow().ok()?;
+        let bar = guard.as_ref()?;
+        // SAFETY: plain query on our own window.
+        let visible = unsafe { IsWindowVisible(bar.hwnd) != 0 };
+        let look = bar.look.filter(|_| visible)?;
+        Some((bar.chars.clone(), bar.selected, look))
+    });
+    if let Some((chars, selected, look)) = again {
+        show(chars, selected, look, Some(caret));
+    }
+}
+
+/// Shows the bar. With a caret that can be believed it goes next to it, on the caret's monitor;
+/// otherwise at the fixed position of the configuration.
+pub fn show(chars: Vec<String>, selected: Option<usize>, look: Look, caret: Option<Rect>) {
+    let anchored = caret.and_then(|caret| caret_monitor(caret).map(|monitor| (caret, monitor)));
+    let (work, dpi) = anchored.map_or_else(active_monitor, |(_, monitor)| monitor);
+    let caret = anchored.map(|(caret, _)| caret);
     let placed = BAR.with(|cell| {
         let mut guard = cell.try_borrow_mut().ok()?;
         let bar = guard.as_mut()?;
+        bar.look = Some(look);
         bar.scale = dpi as f32 / 96.0;
         bar.chars = chars;
         bar.selected = selected;
@@ -471,6 +527,10 @@ pub fn show(chars: Vec<String>, selected: Option<usize>, look: Look) {
             Position::BottomLeft => (left, bottom),
             Position::BottomCenter => (center, bottom),
             Position::BottomRight => (right, bottom),
+        };
+        let (x, y) = match caret {
+            Some(caret) => place::at_caret(caret, (w, h), to_rect(work), bar.px(6.0)),
+            None => (x, y),
         };
         Some((
             bar.hwnd,
@@ -520,6 +580,14 @@ pub fn hide() {
         // SAFETY: our own window.
         unsafe { ShowWindow(hwnd, SW_HIDE) };
     }
+}
+
+/// Where the bar is on screen, for the self-test.
+pub fn rect() -> Option<Rect> {
+    let hwnd = handle()?;
+    let mut rect = RECT::default();
+    // SAFETY: our own window and a rectangle of ours.
+    (unsafe { GetWindowRect(hwnd, &mut rect) } != 0).then(|| to_rect(rect))
 }
 
 pub fn visible() -> bool {

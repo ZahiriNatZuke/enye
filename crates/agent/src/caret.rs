@@ -1,0 +1,221 @@
+//! Where the text caret is, for the option that shows the bar next to it.
+//!
+//! Classic programs have a system caret and Windows says where it is at once. Browsers and the
+//! programs built on them draw their own; they only tell through accessibility, and that question
+//! is a message to the other program, which may answer late or never. So it is asked from a second
+//! thread: the bar is already on screen at its fixed place and moves if the answer comes in time.
+//! The keyboard never waits for it.
+
+use crate::win::*;
+use enye_core::place::Rect;
+use enye_core::sys::wide;
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Condvar, Mutex};
+
+/// One question for the worker: which gesture asks, and the windows to ask (focus, then active).
+#[derive(Clone, Copy)]
+struct Request {
+    gesture: u32,
+    focus: HWND,
+    active: HWND,
+    reply_to: HWND,
+    message: u32,
+}
+
+/// The newest question. A newer one replaces an unanswered one: only the last gesture matters.
+static PENDING: Mutex<Option<Request>> = Mutex::new(None);
+static WAKE: Condvar = Condvar::new();
+static STARTED: AtomicBool = AtomicBool::new(false);
+/// The last answer, picked up by the window procedure when the message arrives.
+static ANSWER: Mutex<Option<(u32, Rect)>> = Mutex::new(None);
+
+/// The windows with the keyboard in the foreground program: (focus, active).
+pub fn focus_windows(front: HWND) -> (HWND, HWND) {
+    // SAFETY: the struct carries its size; plain queries that send no message.
+    unsafe {
+        let thread = GetWindowThreadProcessId(front, std::ptr::null_mut());
+        let mut gui: GUITHREADINFO = std::mem::zeroed();
+        gui.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+        if thread == 0 || GetGUIThreadInfo(thread, &mut gui) == 0 {
+            return (0, front);
+        }
+        (gui.hwndFocus, if gui.hwndActive != 0 { gui.hwndActive } else { front })
+    }
+}
+
+/// The system caret of the foreground program, in screen pixels. Answers at once and sends nothing
+/// to the other program. `None` where the program draws its own caret.
+pub fn system(front: HWND) -> Option<Rect> {
+    // SAFETY: as in `focus_windows`; the points are ours.
+    unsafe {
+        let thread = GetWindowThreadProcessId(front, std::ptr::null_mut());
+        let mut gui: GUITHREADINFO = std::mem::zeroed();
+        gui.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+        if thread == 0 || GetGUIThreadInfo(thread, &mut gui) == 0 || gui.hwndCaret == 0 {
+            return None;
+        }
+        let mut top_left = POINT {
+            x: gui.rcCaret.left,
+            y: gui.rcCaret.top,
+        };
+        let mut bottom_right = POINT {
+            x: gui.rcCaret.right,
+            y: gui.rcCaret.bottom,
+        };
+        if ClientToScreen(gui.hwndCaret, &mut top_left) == 0 || ClientToScreen(gui.hwndCaret, &mut bottom_right) == 0 {
+            return None;
+        }
+        Some(Rect {
+            left: top_left.x,
+            top: top_left.y,
+            right: bottom_right.x,
+            bottom: bottom_right.y,
+        })
+    }
+}
+
+/// Asks the worker for the caret of these windows. Returns at once; the answer, if any, arrives as
+/// `message` posted to `reply_to` and is read with `take_answer`.
+pub fn ask(gesture: u32, front: HWND, reply_to: HWND, message: u32) {
+    let (focus, active) = focus_windows(front);
+    let Ok(mut pending) = PENDING.lock() else {
+        return;
+    };
+    *pending = Some(Request {
+        gesture,
+        focus,
+        active,
+        reply_to,
+        message,
+    });
+    drop(pending);
+    if !STARTED.swap(true, Ordering::Relaxed) {
+        // Created the first time the option is used: with it off, Enye has one thread and never
+        // loads the accessibility libraries. It is never joined: it may be waiting for a program
+        // that does not answer, and closing Enye must not wait for that.
+        if std::thread::Builder::new().name("caret".to_string()).spawn(worker).is_err() {
+            STARTED.store(false, Ordering::Relaxed);
+            return;
+        }
+    }
+    WAKE.notify_one();
+}
+
+/// The answer to `gesture`, once.
+pub fn take_answer(gesture: u32) -> Option<Rect> {
+    let mut answer = ANSWER.lock().ok()?;
+    match answer.take() {
+        Some((asked, rect)) if asked == gesture => Some(rect),
+        _ => None,
+    }
+}
+
+type AccessibleObjectFromWindow = unsafe extern "system" fn(HWND, u32, *const Guid, *mut *mut c_void) -> i32;
+type CoInitializeEx = unsafe extern "system" fn(*const c_void, u32) -> i32;
+
+#[repr(C)]
+struct Guid(u32, u16, u16, [u8; 8]);
+
+/// `VARIANT` holding a 32-bit integer, as `accLocation` takes it (24 bytes on 64-bit Windows).
+#[repr(C)]
+struct Variant {
+    kind: u16,
+    reserved: [u16; 3],
+    value: i64,
+    padding: u64,
+}
+
+/// The start of the method table of `IAccessible`: only the three methods of every COM object and
+/// `accLocation`, the 23rd, are used.
+#[repr(C)]
+struct AccessibleMethods {
+    query_interface: *const c_void,
+    add_ref: *const c_void,
+    release: unsafe extern "system" fn(*mut c_void) -> u32,
+    skipped: [*const c_void; 19],
+    location: unsafe extern "system" fn(*mut c_void, *mut i32, *mut i32, *mut i32, *mut i32, Variant) -> i32,
+}
+
+const IID_ACCESSIBLE: Guid = Guid(0x6187_36E0, 0x3C3D, 0x11CF, [0x81, 0x0C, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71]);
+const OBJID_CARET: u32 = 0xFFFF_FFF8;
+const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
+const COINIT_MULTITHREADED: u32 = 0;
+const VT_I4: u16 = 3;
+
+fn worker() {
+    // SAFETY: the two functions are looked up by their documented names in system libraries, loaded
+    // from System32 only, and called with their documented signatures. A missing one ends the thread.
+    let from_window: AccessibleObjectFromWindow = unsafe {
+        let ole = LoadLibraryExW(wide("ole32.dll").as_ptr(), 0, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        let oleacc = LoadLibraryExW(wide("oleacc.dll").as_ptr(), 0, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if ole == 0 || oleacc == 0 {
+            return;
+        }
+        let init = GetProcAddress(ole, c"CoInitializeEx".as_ptr().cast());
+        let from_window = GetProcAddress(oleacc, c"AccessibleObjectFromWindow".as_ptr().cast());
+        if init.is_null() || from_window.is_null() {
+            return;
+        }
+        let init: CoInitializeEx = std::mem::transmute(init);
+        if init(std::ptr::null(), COINIT_MULTITHREADED) < 0 {
+            return;
+        }
+        std::mem::transmute(from_window)
+    };
+    loop {
+        let request = {
+            let Ok(mut pending) = PENDING.lock() else {
+                return;
+            };
+            loop {
+                if let Some(request) = pending.take() {
+                    break request;
+                }
+                pending = match WAKE.wait(pending) {
+                    Ok(guard) => guard,
+                    Err(_) => return,
+                };
+            }
+        };
+        let found = [request.focus, request.active]
+            .into_iter()
+            .filter(|window| *window != 0)
+            .find_map(|window| accessible_caret(from_window, window));
+        let Some(rect) = found else {
+            continue;
+        };
+        if let Ok(mut answer) = ANSWER.lock() {
+            *answer = Some((request.gesture, rect));
+        }
+        // SAFETY: a message to the agent's own window.
+        unsafe { PostMessageW(request.reply_to, request.message, request.gesture as usize, 0) };
+    }
+}
+
+fn accessible_caret(from_window: AccessibleObjectFromWindow, window: HWND) -> Option<Rect> {
+    let mut object: *mut c_void = std::ptr::null_mut();
+    // SAFETY: on success `object` is a COM object whose first field points to its method table; it
+    // is released exactly once, also when it gives no location.
+    unsafe {
+        if from_window(window, OBJID_CARET, &IID_ACCESSIBLE, &mut object) < 0 || object.is_null() {
+            return None;
+        }
+        let methods = *(object as *const *const AccessibleMethods);
+        let (mut left, mut top, mut width, mut height) = (0i32, 0i32, 0i32, 0i32);
+        let itself = Variant {
+            kind: VT_I4,
+            reserved: [0; 3],
+            value: 0,
+            padding: 0,
+        };
+        let status = ((*methods).location)(object, &mut left, &mut top, &mut width, &mut height, itself);
+        ((*methods).release)(object);
+        (status == 0 && height > 0).then(|| Rect {
+            left,
+            top,
+            right: left.saturating_add(width.max(1)),
+            bottom: top.saturating_add(height),
+        })
+    }
+}

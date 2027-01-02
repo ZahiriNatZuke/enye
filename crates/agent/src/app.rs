@@ -24,6 +24,7 @@ use enye_core::usage::{Usage, USAGE_FILE};
 use enye_core::{tables, AGENT_WINDOW_CLASS, CMD_OPEN_SETTINGS, CMD_PAUSE, CMD_PUBLISH, CMD_RESUME, MSG_COMMAND, MSG_RELOAD};
 
 use crate::bar;
+use crate::caret;
 use crate::win::*;
 
 /// Marks the keys Enye sends, so its own hook ignores them.
@@ -35,6 +36,8 @@ const MSG_PUBLISH: u32 = WM_APP + 3;
 const MSG_REHOOK: u32 = WM_APP + 4;
 /// A configuration read on another thread is ready; `lparam` owns it.
 const MSG_RELOADED: u32 = WM_APP + 5;
+/// The caret of a gesture was found by the second thread; `wparam` is the number of the gesture.
+const MSG_CARET: u32 = WM_APP + 6;
 /// The usage counters are written this long after the last pick, once the typing has paused.
 const USAGE_TIMER_ID: usize = 2;
 const USAGE_SAVE_DELAY_MS: u32 = 3000;
@@ -60,6 +63,12 @@ static TRAY_ICON: AtomicIsize = AtomicIsize::new(0);
 static TRAY_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// When the hook last saw a key, by the system's tick count.
 static LAST_KEY_TICK: AtomicU32 = AtomicU32::new(0);
+/// Skips the system caret, so the self-test can exercise the accessibility path on a plain text box.
+static ACCESSIBLE_CARET_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn accessible_caret_only(on: bool) {
+    ACCESSIBLE_CARET_ONLY.store(on, Ordering::Relaxed);
+}
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 
 /// Longest times seen in the hook, in microseconds, split by who spent them: Enye deciding what to
@@ -124,6 +133,8 @@ struct App {
     config_unread: bool,
     /// Tick of the last input the watchdog knew about.
     input_seen: u32,
+    /// Number of the bar on screen: a caret found for an earlier one is ignored.
+    gesture_id: u32,
 }
 
 thread_local! {
@@ -266,15 +277,26 @@ fn run_actions(actions: Vec<Action>) {
                 let look = with_app(|app| {
                     // SAFETY: plain query.
                     app.gesture_window = unsafe { GetForegroundWindow() };
-                    bar::Look {
+                    app.gesture_id = app.gesture_id.wrapping_add(1);
+                    app.counts.bars = app.counts.bars.saturating_add(1);
+                    let look = bar::Look {
                         position: app.cfg.position,
                         describe: app.cfg.show_description,
                         theme: app.cfg.theme,
-                    }
+                    };
+                    (look, app.cfg.at_caret.then_some((app.gesture_window, app.gesture_id)))
                 });
-                if let Some(look) = look {
-                    bar::show(chars, selected, look);
-                    with_app(|app| app.counts.bars = app.counts.bars.saturating_add(1));
+                if let Some((look, follow)) = look {
+                    // The system caret is known at once. Where there is none, the bar opens at its
+                    // fixed place and the second thread is asked: the gesture never waits for it.
+                    let caret = follow
+                        .filter(|_| !ACCESSIBLE_CARET_ONLY.load(Ordering::Relaxed))
+                        .and_then(|(front, _)| caret::system(front));
+                    let found = caret.is_some();
+                    bar::show(chars, selected, look, caret);
+                    if let Some((front, gesture)) = follow.filter(|_| !found) {
+                        caret::ask(gesture, front, hwnd, MSG_CARET);
+                    }
                 }
             }
             Action::Select(index) => bar::select(index),
@@ -882,6 +904,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: usize, lparam: i
         },
         MSG_PUBLISH => publish(),
         MSG_REHOOK => sync_hook(),
+        MSG_CARET => {
+            let current = with_app(|app| app.machine.active() && app.cfg.at_caret && app.gesture_id == wparam as u32);
+            if current == Some(true) {
+                if let Some(caret) = caret::take_answer(wparam as u32) {
+                    bar::move_to_caret(caret);
+                }
+            }
+        }
         WM_TIMER if wparam == USAGE_TIMER_ID => save_usage(),
         WM_TIMER if wparam == WATCHDOG_TIMER_ID => watchdog(),
         WM_TIMER if wparam == FOREGROUND_RETRY_TIMER_ID => {
@@ -1002,6 +1032,7 @@ pub fn init(resident: bool) -> Result<(), &'static str> {
             published: String::new(),
             config_unread: status == config::LoadStatus::Unreadable,
             input_seen: 0,
+            gesture_id: 0,
             dir,
             cfg,
         };
