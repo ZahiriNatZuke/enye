@@ -17,13 +17,15 @@ function Check([string]$name, [bool]$ok, [string]$detail = '') {
     if (-not $ok) { $script:failures++ }
     "{0}  {1}{2}" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $name, $(if ($detail) { ": $detail" } else { '' })
 }
-function Install([string[]]$more) {
-    # In a child process, so that the folders it is pointed at never leak into this one.
+function Install([string]$switch) {
+    # In a child process, so that the folders it is pointed at never leak into this one. The switch travels by
+    # name: an array of "-Name" strings would be taken as plain values, not as switches.
     $said = pwsh -NoProfile -Command {
-        param($root, $installer, $source, $more)
+        param($root, $installer, $source, $switch)
         $env:LOCALAPPDATA = Join-Path $root 'local'; $env:APPDATA = Join-Path $root 'roaming'
-        try { & $installer -Source $source @more 2>&1 | Out-String } catch { "THREW: $($_.Exception.Message)" }
-    } -args $root, $installer, $source, $more
+        $named = @{ $switch = $true }
+        try { & $installer -Source $source @named 2>&1 | Out-String } catch { "THREW: $($_.Exception.Message)" }
+    } -args $root, $installer, $source, $switch
     ($said | Out-String).Trim()
 }
 try {
@@ -34,23 +36,25 @@ try {
     Set-Content -Path (Join-Path $downloaded 'enye.exe') -Stream Zone.Identifier -Value "[ZoneTransfer]`nZoneId=3"
     $source = $downloaded
 
-    $said = Install @('-NoStart')
+    $said = Install 'NoStart'
     Check 'a first install copies both programs' ((Test-Path "$target\enye.exe") -and (Test-Path "$target\enye-settings.exe") -and -not (Test-Path "$target.new")) $said
     Check 'the copies do not carry the download mark' (-not (Get-Item "$target\enye.exe" -Stream Zone.Identifier -ErrorAction SilentlyContinue))
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $menu 'Enye.lnk'))
     Check 'the Start menu entry starts Enye and shows its settings' ($link.TargetPath -eq "$target\enye.exe" -and $link.Arguments -eq '--open') "$($link.TargetPath) $($link.Arguments)"
 
     Set-Content "$target\from-before.txt" 'the program that was installed'
-    $said = Install @('-NoStart')
+    $said = Install 'NoStart'
     Check 'an update keeps the previous program aside' ((Test-Path "$target.previous\from-before.txt") -and (Test-Path "$target\enye.exe") -and -not (Test-Path "$target\from-before.txt")) $said
 
-    # A program that cannot be moved (here, a file held open) must not leave the folder half replaced.
+    # A program that cannot be moved must not leave the folder half replaced. Here a file of it is held open the
+    # way a program that is still running holds it: it can be read and run, and its folder cannot be renamed.
     Set-Content "$target\from-before.txt" 'the program that is in use'
-    $held = [System.IO.File]::Open("$target\enye.exe", 'Open', 'Read', 'None')
-    try { $said = Install @('-NoStart') } finally { $held.Close() }
+    $held = [System.IO.File]::Open("$target\enye.exe", 'Open', 'Read', 'Read')
+    try { $said = Install 'NoStart' } finally { $held.Close() }
     Check 'a failure halfway puts the previous program back and says so' ((Test-Path "$target\from-before.txt") -and (Test-Path "$target\enye.exe") -and $said -match 'previous one was put back') $said
+    Check 'and no Enye was left running by a check that asked for none' (-not (Get-Process enye -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$root\*" }))
 
-    $said = Install @('-Uninstall')
+    $said = Install 'Uninstall'
     Check 'uninstalling removes the program, what it kept aside and the Start menu entry' (-not (Test-Path $target) -and -not (Test-Path "$target.previous") -and -not (Test-Path "$target.new") -and -not (Test-Path (Join-Path $menu 'Enye.lnk'))) $said
 }
 finally {
