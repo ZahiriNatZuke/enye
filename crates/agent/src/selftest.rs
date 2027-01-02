@@ -548,6 +548,27 @@ fn run_restricted() -> i32 {
         );
         t.clear();
 
+        // The same Ctrl arriving with the bar already open: the pick must not be sent.
+        let before = app::held_back();
+        keyboard(&mut t, N, true);
+        keyboard(&mut t, VK_SPACE, true);
+        pump(400);
+        let shown = bar::visible();
+        t.key(enye_core::keys::VK_CONTROL, true);
+        pump(50);
+        app::feed_key(VK_SPACE, false);
+        app::feed_key(N, false);
+        pump(150);
+        t.key(enye_core::keys::VK_CONTROL, false);
+        pump(100);
+        let (typed, held_back) = (t.text(), app::held_back() - before);
+        t.check(
+            "a Ctrl that a program sends with the bar open keeps the pick from being sent",
+            shown && typed == "n" && held_back >= 1,
+            format!("bar was open {shown}, text {typed:?}, groups held back {held_back}"),
+        );
+        t.clear();
+
         // Nothing on disk: the picks are counted ("sort by usage" is on) and never saved, and a
         // damaged settings file is left where it is.
         pump(3600);

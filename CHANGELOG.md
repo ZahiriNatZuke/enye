@@ -30,9 +30,10 @@ security.
   - opened while a copy without those rights runs, it says so and offers to take its place;
   - `--state` and the settings window say that it runs as administrator.
   The guide has a new page, "Enye as administrator", with all of it.
-- `scripts/install.ps1 -AllUsers -Zip <release zip> -Sha256 <value>`, for an elevated PowerShell: installs Enye in
-  Program Files from the release zip, checked inside Program Files before anything is unpacked. `-AllUsers -Uninstall`
-  removes it.
+- `install.ps1 -AllUsers -Zip <release zip> -Sha256 <value> [-LogonTask]`, to run elevated: installs Enye in Program
+  Files from a release zip that is already in a protected folder, checked in memory before anything is written;
+  `-LogonTask` adds a scheduled task that opens it as administrator at sign-in, and `-AllUsers -Uninstall` removes
+  everything. The script is published with the release and carries the same attestation as the zip.
 - `enye.exe --check-folder` says whether a copy is where it may run as administrator.
 - `enye.exe --selftest restricted` runs the agent as it runs as administrator. CI runs it on both images.
 

@@ -34,5 +34,8 @@ Unzip \`${zip}\` into a folder of your own and run \`enye.exe\`. Nothing is inst
     --signer-workflow ${repo}/.github/workflows/release.yml --source-ref refs/tags/v${version}
   \`\`\`
 
+\`install.ps1\` is only for running Enye as administrator, which needs it installed in Program Files: it carries
+the same attestation as the zip, and the guide page "Enye as administrator" says how to use it.
+
 The executables have no Authenticode signature, so Windows SmartScreen may show a warning the first time.
 Details: [docs/signing.en.md](https://github.com/${repo}/blob/v${version}/docs/signing.en.md).`);

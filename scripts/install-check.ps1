@@ -110,6 +110,10 @@ try {
         Check 'for all users: the Start menu entry is the one of every user' ((Test-Path $allLink) -and $link.TargetPath -eq "$all\enye.exe" -and $link.Arguments -eq '--open') "$($link.TargetPath) $($link.Arguments)"
         Check 'for all users: Enye was not started' (-not (Get-Process enye -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$all\*" }))
 
+        $said = InstallAll @{ LogonTask = $true }
+        $task = Get-ScheduledTask -TaskName 'Enye (administrator)' -ErrorAction SilentlyContinue
+        Check 'for all users: the sign-in task opens the installed copy with the highest rights' ($task -and $task.Actions[0].Execute -eq "$all\enye.exe" -and "$($task.Principal.RunLevel)" -eq 'Highest') "$($task.Actions[0].Execute) $($task.Principal.RunLevel) | $said"
+
         # With a copy installed, a wrong value must leave that copy exactly as it was.
         Set-Content "$all\from-before.txt" 'the program that was installed'
         $said = InstallAll @{ Zip = $zip; Sha256 = ('0' * 64) }
@@ -130,7 +134,7 @@ try {
 
         Remove-Item -LiteralPath $download -Recurse -Force
         $said = InstallAll @{ Uninstall = $true }
-        Check 'for all users: uninstalling removes the program and its Start menu entry' (-not (Test-Path $all) -and -not (Test-Path $allLink)) $said
+        Check 'for all users: uninstalling removes the program, its Start menu entry and the sign-in task' (-not (Test-Path $all) -and -not (Test-Path $allLink) -and -not (Get-ScheduledTask -TaskName 'Enye (administrator)' -ErrorAction SilentlyContinue)) $said
     }
 }
 finally {

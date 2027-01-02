@@ -115,8 +115,10 @@ this; and between looking at the window in front and sending a key there is an i
   refuses and changes nothing: an installed copy stays as it was and keeps running. With an Enye running it asks it to
   close through the copy already in Program Files only, and only if that copy is protected, or refuses with a
   message. If it fails halfway, the previous installation is put back and what was staged is removed; what cannot be
-  removed is named in a warning. It sets the owner of the folder to administrators. `-AllUsers -Uninstall` removes the
-  folder and the entry. `enye.exe --check-folder`, which only reads, says whether its folder passes REQ-002.
+  removed is named in a warning. It sets the owner of the folder to administrators. `-LogonTask` adds a scheduled task that opens the installed copy with the
+  highest rights when the account running the script signs in. `-AllUsers -Uninstall` removes the folder, the entry
+  and the task, and refuses a folder somebody else could change. The script is published with the release, compared
+  byte for byte with the repository at the tag, and attested like the zip. `enye.exe --check-folder`, which only reads, says whether its folder passes REQ-002.
   - Request: derived: REQ-002 needs a supported way to get there (plan review 2.2)
   - Verify: cmd `scripts/install-check.ps1` in CI (the runner is an administrator): installs from a zip with the right value, refuses a wrong one leaving nothing behind, the installed `enye.exe --check-folder` passes and the one in the build folder does not, uninstall removes it
 - **REQ-015** — The guide (both languages), `SECURITY.md`, the READMEs and the changelog say how to use Enye as

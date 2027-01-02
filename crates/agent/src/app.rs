@@ -63,6 +63,8 @@ static TRAY_ICON: AtomicIsize = AtomicIsize::new(0);
 static TRAY_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Restricted, there was nothing to read the settings as the last time it was tried.
 static NO_READER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Restricted, the settings were read at least once: what is in memory came from the file.
+static SETTINGS_READ: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// A start of the settings window is in progress.
 static OPENING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// The counters file should be gone (the option is off) and could not be removed at start-up.
@@ -673,7 +675,8 @@ fn publish() {
             tray_icon: TRAY_SHOWN.load(Ordering::Relaxed),
             listening: app.hook != 0,
             elevated: token::boundary(),
-            factory: NO_READER.load(Ordering::Relaxed),
+            // The factory settings are in use only if there was never anything to read them as.
+            factory: NO_READER.load(Ordering::Relaxed) && !SETTINGS_READ.load(Ordering::Relaxed),
             held: app.last_held.clone(),
             counts: app.counts,
         };
@@ -946,12 +949,16 @@ fn load_settings(dir: &std::path::Path) -> Option<(Config, config::LoadStatus)> 
     let rights = reading_rights();
     NO_READER.store(rights.is_none(), Ordering::Relaxed);
     let rights = rights?;
-    Some(config::load_restricted(token::read_as(
+    let loaded = config::load_restricted(token::read_as(
         rights,
         dir.join(config::CONFIG_FILE),
         config::MAX_FILE_BYTES,
         RESTRICTED_READ,
-    )))
+    ));
+    if loaded.1 != config::LoadStatus::Unreadable {
+        SETTINGS_READ.store(true, Ordering::Relaxed);
+    }
+    Some(loaded)
 }
 
 /// Reads the configuration on another thread (a slow disk or an antivirus must not hold the thread
@@ -1090,13 +1097,7 @@ fn own_program() -> Option<PathBuf> {
     if !token::boundary() {
         return Some(program);
     }
-    let real = std::fs::canonicalize(program).ok()?;
-    let text = real.to_string_lossy();
-    // `\\?\C:\...` as `C:\...`: the plain form is what other programs expect.
-    Some(match text.strip_prefix(r"\\?\") {
-        Some(plain) if plain.as_bytes().get(1) == Some(&b':') => PathBuf::from(plain),
-        _ => real.clone(),
-    })
+    std::fs::canonicalize(program).ok().map(sys::plain_path)
 }
 
 fn open_settings() {
@@ -1604,10 +1605,12 @@ pub fn print_state() -> i32 {
             };
             let yes = |on: bool| if on { "yes" } else { "no" };
             println!("{state}");
-            let program = sys::agent_exe_path();
+            // One look for the window, so that the path and the rights are of the same program.
+            let (hwnd, pid) = sys::agent_window();
+            let program = sys::process_path(pid);
             // Whether it really has administrator rights is asked of Windows: its title is text
             // any program can write.
-            let elevated = token::agent_elevated() == Some(true);
+            let elevated = pid != 0 && token::window_elevated(hwnd, pid);
             println!("program\t{program}");
             // The folder the running copy reads, which is not this one's when they are two copies.
             // With more rights than the desktop, nothing is looked up at a path that comes from
