@@ -83,6 +83,10 @@ pub const DWMWA_BORDER_COLOR: u32 = 34;
 pub const IMAGE_ICON: u32 = 1;
 pub const SM_CXSMICON: i32 = 49;
 pub const ERROR_ALREADY_EXISTS: u32 = 183;
+pub const ERROR_ACCESS_DENIED: u32 = 5;
+pub const MSGFLT_ALLOW: u32 = 1;
+pub const ASFW_ANY: u32 = 0xFFFF_FFFF;
+pub const VK_PACKET: u32 = 0xE7;
 pub const MB_ICONERROR: u32 = 0x10;
 
 #[repr(C)]
@@ -176,6 +180,12 @@ pub union INPUT_DATA {
 pub struct INPUT {
     pub kind: u32,
     pub data: INPUT_DATA,
+}
+
+#[repr(C)]
+pub struct LASTINPUTINFO {
+    pub cbSize: u32,
+    pub dwTime: u32,
 }
 
 #[repr(C)]
@@ -334,6 +344,9 @@ extern "system" {
     pub fn SetWindowTextW(hwnd: HWND, text: *const u16) -> i32;
     pub fn FindWindowW(class: *const u16, title: *const u16) -> HWND;
     pub fn IsIconic(hwnd: HWND) -> i32;
+    pub fn GetLastInputInfo(info: *mut LASTINPUTINFO) -> i32;
+    pub fn AllowSetForegroundWindow(process: u32) -> i32;
+    pub fn ChangeWindowMessageFilterEx(hwnd: HWND, message: u32, action: u32, result: *mut c_void) -> i32;
 }
 
 #[link(name = "gdi32")]

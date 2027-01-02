@@ -351,7 +351,11 @@ impl Machine {
                     if ev.down {
                         // A repeat of the held key. Outside "just hold the letter" it reaches the
                         // program, so there is one more copy of the letter to replace.
-                        let typed = if self.hold_mode() { typed } else { typed.saturating_add(1).min(MAX_REPEATS) };
+                        let typed = if self.hold_mode() {
+                            typed
+                        } else {
+                            typed.saturating_add(1).min(MAX_REPEATS)
+                        };
                         self.state = State::Armed {
                             letter,
                             upper,
@@ -420,7 +424,13 @@ impl Machine {
                     self.unswallow(trigger.vk);
                     actions.push(Action::Timer(None));
                     let mut outs = vec![Out::Tap(trigger)];
-                    outs.extend(moves.iter().map(|(vk, _)| Out::Tap(Key { vk: *vk, scan: 0, extended: *vk != VK_SPACE })));
+                    outs.extend(moves.iter().map(|(vk, _)| {
+                        Out::Tap(Key {
+                            vk: *vk,
+                            scan: 0,
+                            extended: *vk != VK_SPACE,
+                        })
+                    }));
                     actions.push(Action::Inject(outs));
                     return Step { swallow: false, actions };
                 }

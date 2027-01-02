@@ -260,7 +260,9 @@ pub fn key_label(vk: u32) -> Option<char> {
     const MAPVK_VK_TO_CHAR: u32 = 2;
     // SAFETY: plain queries. Bit 31 of the result marks a dead key; the character is in the low bits.
     let code = unsafe { MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, GetKeyboardLayout(0)) } & 0x7FFF_FFFF;
-    char::from_u32(code).filter(|c| !c.is_control() && *c != ' ').map(|c| c.to_lowercase().next().unwrap_or(c))
+    char::from_u32(code)
+        .filter(|c| !c.is_control() && *c != ' ')
+        .map(|c| c.to_lowercase().next().unwrap_or(c))
 }
 
 pub struct RunningApp {
