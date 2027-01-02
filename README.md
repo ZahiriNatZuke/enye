@@ -15,13 +15,18 @@ CPU while idle, and it steps aside on its own when a game is in front.
 - **Hold a letter and press Space** (or the arrows, or just keep holding): a bar shows the variants. Move with Space or
   the arrows and release the letter to type the selected one. `Esc` cancels.
 - **Typing fast is safe.** If you were only typing "n" and a space, you get exactly that, in that order.
+- **The bar where you want it.** In one of nine places on the screen or, if you prefer, right above the line you are
+  typing.
 - **Game mode that works.** While a game is in front, Enye removes its keyboard listener completely. It recognises the
   games Windows knows, anything installed in the usual game libraries (Steam, Epic, GOG, Xbox, Riot, Ubisoft, EA) and
   the applications and folders you add. In any other program that takes the screen in exclusive full screen, the bar
   simply does not open.
 - **Your own characters.** Eight built-in sets (Spanish, Portuguese, French, German, Italian, Catalan, currency and
   symbols) and any character you want to add to any key.
-- **A settings window that looks like Windows 11**, in English and Spanish, light and dark.
+- **A settings window that looks like Windows 11**, in English and Spanish, light and dark. It says what Enye is
+  doing and, when it does not work in a program, why.
+- **With an icon or without it.** The icon next to the clock pauses, configures and exits; if you hide it, Enye keeps
+  working and opening it again shows the settings.
 - **Private by design.** The resident program has no network access, is not elevated and does not record what you type.
 
 ## How it looks
@@ -73,7 +78,7 @@ The executables have no Authenticode signature, so SmartScreen may warn the firs
 cargo test --workspace --locked
 cargo build --release --locked      # target\release\enye.exe and enye-settings.exe
 pwsh scripts\package.ps1            # gathers both in dist\Enye
-pwsh scripts\install.ps1            # copies them to %LOCALAPPDATA%\Programs\Enye and starts Enye
+pwsh scripts\install.ps1            # copies them to %LOCALAPPDATA%\Programs\Enye, adds Enye to the Start menu and starts it
 ```
 
 You need the Rust toolchain named in `rust-toolchain.toml` and the Visual Studio C++ build tools with a Windows SDK.

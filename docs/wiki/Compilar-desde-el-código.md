@@ -23,7 +23,7 @@ cargo fmt --all -- --check
 node scripts\check-repo.mjs
 cargo build --release --locked
 pwsh scripts\package.ps1     # dist\Enye con los dos programas
-pwsh scripts\install.ps1     # los copia a %LOCALAPPDATA%\Programs\Enye y arranca Enye
+pwsh scripts\install.ps1     # los copia a %LOCALAPPDATA%\Programs\Enye, añade Enye al menú Inicio y lo arranca
 pwsh scripts\install.ps1 -Uninstall
 ```
 
@@ -39,7 +39,7 @@ pwsh scripts\install.ps1 -Uninstall
 
 ## Probar el programa de verdad
 
-La máquina de estados se prueba con un teclado simulado (`cargo test`). Otras cuatro herramientas ejercitan los
+La máquina de estados se prueba con un teclado simulado (`cargo test`). Otras cinco herramientas ejercitan los
 programas reales:
 
 - `enye.exe --selftest space` (o `arrows`) abre un cuadro de texto pequeño, teclea en él a través del gancho real y
@@ -51,7 +51,10 @@ programas reales:
   capturas del README.
 - `scripts\gesture-test.ps1` hace el gesto contra el Enye en ejecución en programas reales que abre él mismo (una
   página del navegador y su barra de direcciones, consolas, el cuadro Ejecutar, el Explorador, la búsqueda de Inicio,
-  el Bloc de notas) y lee lo que quedó escrito. Su cabecera enumera los casos.
+  el Bloc de notas), lee lo que quedó escrito y dice dónde se abrió la barra. Su cabecera enumera los casos.
+- `scripts\install-check.ps1` prueba el instalador de principio a fin en carpetas desechables: una primera
+  instalación, una actualización, un fallo a medias y la desinstalación. Cierra cualquier Enye en marcha, así que está
+  pensado para la máquina de las comprobaciones automáticas; fuera de ahí pide `-Here`.
 
 ## Publicar una versión
 

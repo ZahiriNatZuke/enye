@@ -310,12 +310,19 @@ try {
 
   await ev(`change({ theme: 'dark' })`); await saved();
   for (const page of ['general', 'activation', 'characters', 'bar', 'games']) { await go(page); await shot('dark-' + page); }
+  await go('general'); await click('sel-language'); await sleep(120); await shot('dark-general-list'); await key('Escape');
   await ev(`change({ language: 'en' })`); await saved();
   await go('activation');
   check('english texts', (await ev(`document.querySelector('h1').textContent`)) === 'Activation');
   await shot('dark-activation-en');
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
   for (const page of ['general', 'bar']) { await go(page); await shot('contrast-' + page); }
+  await go('general'); await click('sel-language'); await sleep(120); await key('ArrowDown');
+  const marked = await ev(`(() => { const o = [...document.querySelectorAll('.listbox .option')]; const a = getComputedStyle(o.find(x => x.classList.contains('active'))).backgroundColor; return a !== getComputedStyle(o.find(x => !x.classList.contains('active') && x.getAttribute('aria-selected') !== 'true')).backgroundColor; })()`);
+  const readable = await ev(`(() => { const o = document.querySelector('.listbox .option.active'); const c = getComputedStyle(o); const lum = v => { const [r, g, b] = v.match(/[0-9.]+/g).slice(0, 3).map(Number).map(x => (x / 255 <= 0.03928 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const [a, b] = [lum(c.backgroundColor), lum(c.color)].sort((x, y) => y - x); return Math.round((a + 0.05) / (b + 0.05) * 10) / 10; })()`);
+  check('in a contrast theme the highlighted choice of a list is told apart and its text can be read', marked && readable >= 7, `contrast ${readable}:1`);
+  await shot('contrast-general-list'); await key('Escape');
   await send('Emulation.setEmulatedMedia', { features: [] });
   await send('Emulation.setDeviceMetricsOverride', { width: 720, height: 560, deviceScaleFactor: 1, mobile: false });
   for (const page of ['characters', 'games', 'bar']) { await go(page); await sleep(150); await shot('dark-narrow-' + page); }

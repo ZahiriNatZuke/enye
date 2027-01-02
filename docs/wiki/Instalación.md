@@ -15,7 +15,8 @@
    [última versión](https://github.com/ZahiriNatZuke/enye/releases/latest).
 2. Si quieres, [verifica la descarga](Verificar-una-descarga).
 3. Descomprímelo en una carpeta que vayas a conservar, por ejemplo `Documentos\Enye`.
-4. Ejecuta `enye.exe`. Aparece un icono con una **ñ** en el área de notificación.
+4. Ejecuta `enye.exe`. Aparece un icono con una **ñ** en el área de notificación. Si Enye ya está en marcha,
+   ejecutarlo otra vez abre su configuración.
 
 SmartScreen puede avisar la primera vez porque los programas no llevan un certificado de firma de pago. Si la descarga
 se verificó, elige **Más información → Ejecutar de todas formas**.
@@ -42,13 +43,16 @@ interruptor no está disponible, porque esa ruta podría contener más adelante 
 
 ## Actualizar
 
-Sal de Enye desde el icono de la bandeja, sustituye `enye.exe` y `enye-settings.exe` por los nuevos y vuelve a
-arrancarlo. La configuración se conserva. No hay actualización automática.
+Sal de Enye desde el icono de la bandeja (o con **Cerrar Enye** en la configuración, si ocultaste el icono), sustituye
+`enye.exe` y `enye-settings.exe` por los nuevos y vuelve a arrancarlo. La configuración se conserva. No hay
+actualización automática.
+
+Si la ventana de configuración avisa de que el Enye en marcha es de una versión anterior, pulsa **Reiniciar Enye**.
 
 ## Desinstalar
 
 1. Apaga **Iniciar con Windows**.
-2. Sal desde el icono de la bandeja.
+2. Sal desde el icono de la bandeja, o con **Cerrar Enye** en la configuración.
 3. Borra la carpeta del programa. Si no estabas en modo portable, borra también `%APPDATA%\Enye`.
 
 ## Si vienes de Quick Accent de PowerToys

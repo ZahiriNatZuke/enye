@@ -15,7 +15,8 @@
    [latest release](https://github.com/ZahiriNatZuke/enye/releases/latest).
 2. Optionally [verify the download](Verify-a-download).
 3. Unzip it to a folder you will keep, for example `Documents\Enye`.
-4. Run `enye.exe`. An icon with an **ñ** appears in the notification area.
+4. Run `enye.exe`. An icon with an **ñ** appears in the notification area. If Enye is already running, running it
+   again opens its settings.
 
 Windows SmartScreen may warn the first time because the programs have no paid code-signing certificate. Choose
 **More info → Run anyway** if the download verified.
@@ -41,13 +42,15 @@ that path could later hold a different program.
 
 ## Update
 
-Exit Enye from the tray icon, replace `enye.exe` and `enye-settings.exe` with the new ones and start it again. Your
-settings are kept. There is no automatic update.
+Exit Enye from the tray icon (or with **Exit Enye** in the settings, if you hid the icon), replace `enye.exe` and
+`enye-settings.exe` with the new ones and start it again. Your settings are kept. There is no automatic update.
+
+If the settings window warns that the Enye that is running is from an older version, press **Restart Enye**.
 
 ## Remove
 
 1. Turn off **Start with Windows**.
-2. Exit from the tray icon.
+2. Exit from the tray icon, or with **Exit Enye** in the settings.
 3. Delete the program folder. If you were not in portable mode, also delete `%APPDATA%\Enye`.
 
 ## Coming from PowerToys Quick Accent

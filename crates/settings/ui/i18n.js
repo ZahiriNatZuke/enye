@@ -14,7 +14,7 @@ const TEXTS = {
     changedElsewhere: "La configuración cambió desde fuera de esta ventana y se ha vuelto a leer. Repite el último cambio si no lo ves aplicado.",
     retry: "Reintentar", restart: "Reiniciar Enye", resume: "Reanudar", pause: "Pausar", quit: "Cerrar Enye", paused: "En pausa", turnedOff: "Apagado",
     pausedNow: "Enye está en pausa: no escucha el teclado hasta que lo reanudes, aquí o desde su icono.",
-    runningNow: "Enye está en marcha", runningDesc: "Escucha el teclado en segundo plano. La barra sale al hacer el gesto.",
+    runningNow: "Enye está en ejecución", runningDesc: "Escucha el teclado en segundo plano. La barra sale al hacer el gesto.",
     olderAgent: "El Enye que está en marcha es de una versión anterior a esta ventana. Reinícialo para que use la nueva.",
     otherCopy: path => `El Enye que está en marcha es otra copia (${path}) y lee su propia configuración: lo que cambies aquí no le llega. Ciérrala y abre la de esta carpeta, o abre la ventana de aquella.`,
     unapplied: "El cambio está guardado, pero Enye no se ha enterado. Reinícialo para que lo aplique.",

@@ -13,7 +13,13 @@ A program that listens to the keyboard deserves a clear account of what it does.
   in a password field. Turn the option off and the counters are removed, also if you turn it off while Enye is closed:
 it checks when it starts.
 - **The foreground program.** To know whether a game is in front, Enye reads the path of the program that owns the
-  active window. Nothing is stored.
+  active window. Nothing is stored on disk.
+- **Its state.** Enye publishes what it is doing so that the settings window and `enye.exe --state` can show it:
+  whether it is paused, whether it is listening to the keyboard, the name of the last program in which it held back (a
+  game, an excluded application) and five counters since it started. It is kept in memory, the programs of your own
+  session can read it, and it is gone when Enye exits. It never includes keys or text.
+- **Where the text cursor is.** Only with **Bar next to the text cursor** on, Enye asks the program you are typing in
+  for the position of the cursor, through Windows or through accessibility. It asks for the position, never the text.
 - **Settings.** `config.json` and `usage.json`, in `%APPDATA%\Enye` or in the `data` folder in portable mode.
 
 ## What Enye never does

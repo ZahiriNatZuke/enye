@@ -11,9 +11,15 @@ Un programa que escucha el teclado merece una explicación clara de lo que hace.
 - **Contadores de uso.** Con **Ordenar por uso** activado, Enye recuerda cuántas veces elegiste cada carácter de la
   barra y cuál elegiste más recientemente, en `usage.json`. Sin fechas ni horas. Esto también ocurre si eliges un
   carácter en un campo de contraseña. Al apagar la opción, los contadores se borran, también si la apagas con Enye
-cerrado: lo comprueba al arrancar.
+  cerrado: lo comprueba al arrancar.
 - **El programa en primer plano.** Para saber si hay un juego delante, Enye lee la ruta del programa dueño de la
-  ventana activa. No se guarda nada.
+  ventana activa. No se guarda nada en disco.
+- **Su estado.** Enye publica qué está haciendo para que la ventana de configuración y `enye.exe --state` lo puedan
+  mostrar: si está en pausa, si escucha el teclado, el nombre del último programa en el que se quedó quieto (un juego,
+  una aplicación excluida) y cinco contadores desde que arrancó. Lo tiene en memoria, lo pueden leer los programas de
+  tu propia sesión y se pierde al cerrar Enye. Nunca incluye teclas ni texto.
+- **Dónde está el cursor de texto.** Solo con **Barra junto al cursor de texto** encendida, Enye pregunta la posición
+  del cursor al programa en el que escribes, por Windows o por accesibilidad. Pide la posición, nunca el texto.
 - **Configuración.** `config.json` y `usage.json`, en `%APPDATA%\Enye` o en la carpeta `data` en modo portable.
 
 ## Lo que Enye nunca hace
