@@ -294,7 +294,12 @@ fn run_actions(actions: Vec<Action>) {
                         .filter(|_| !ACCESSIBLE_CARET_ONLY.load(Ordering::Relaxed))
                         .and_then(|(front, _)| caret::system(front));
                     let found = caret.is_some();
-                    bar::show(chars, selected, look, caret);
+                    // Naming the program in front opens its process: fine here, this is not the hook.
+                    let front = with_app(|app| app.gesture_window).unwrap_or(0);
+                    let avoid = Some(front)
+                        .filter(|front| *front != 0 && start_surface(&sys::window_exe_path(*front)))
+                        .and_then(bar::window_rect);
+                    bar::show(chars, selected, look, caret, avoid);
                     if let Some((front, gesture)) = follow.filter(|_| !found) {
                         caret::ask(gesture, front, hwnd, MSG_CARET);
                     }

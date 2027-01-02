@@ -10,10 +10,15 @@
 3. **Move** with `Space` (next), `Shift+Space` (previous) or the left and right arrows.
 4. **Release the letter.** The plain letter is replaced by the selected character.
 
-`Esc` closes the bar and keeps the plain letter. Pressing any other key types the selected character first and then
-that key.
+`Esc` closes the bar and keeps the plain letter, also if you press it before the bar shows. Pressing any other key
+types the selected character first and then that key.
 
-Hold `Shift` or turn on Caps Lock before the letter to get the uppercase variants.
+Hold `Shift` or turn on Caps Lock before the letter to get the uppercase variants. `Shift` pressed after the letter
+means "previous" from the first step.
+
+You do not have to wait for the bar to choose: a second tap of `Space` (or of an arrow) before it shows already moves
+to the second variant, and the bar opens right then. And if you held the letter a little too long and it repeated
+(`nnn`), Enye replaces all the copies with the character.
 
 ## Other ways to activate it
 
@@ -32,13 +37,25 @@ if Enye were not there, in the right order. If the bar shows up when you did not
 
 ## The tray icon
 
-Right-click the **ñ** icon for **Settings**, **Paused** (turns Enye off until you click it again) and **Exit**.
-Double-click opens the settings.
+Right-click the **ñ** icon for **Settings**, **Pause** and **Exit**. Double-click opens the settings.
+
+**Pause** turns Enye off until you click it again; while it is paused the entry reads **Paused** and is ticked, and
+the settings window shows it with a **Resume** button.
+
+The icon can be hidden in **Settings → General → Icon next to the clock**. Enye keeps working. Without the icon:
+
+- to open the settings, open Enye again (from the Start menu or by double-clicking `enye.exe`): it does not start a
+  second copy, it asks the one that is running to open its window;
+- to close it, use **Exit Enye** on the General page, or `enye.exe --quit`.
 
 ## Command line
 
 | Option | What it does |
 | --- | --- |
+| `enye.exe` | Starts Enye. If it is already running, opens its settings |
+| `enye.exe --open` | Starts Enye if needed and opens the settings. It is what the Start menu entry runs |
+| `enye.exe --state` | Says what the running Enye is doing: its state, whether it is listening to the keyboard, where and why it last held back, and its counters. Exits with code 1 if none is running |
+| `enye.exe --pause`, `--resume` | Pause and resume, like the menu entry |
 | `enye.exe --reload` | Tells the running Enye to read its settings again |
 | `enye.exe --quit` | Asks the running Enye to exit |
 | `enye.exe --check-game <path to an exe>` | Prints whether that program would count as a game or an excluded application |
