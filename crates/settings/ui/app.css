@@ -17,7 +17,7 @@
   --divider: rgba(0, 0, 0, .08);
   --solid: #f3f3f3;
   --flyout: #f9f9f9;
-  --flyout-border: rgba(0, 0, 0, .12);
+  --flyout-border: rgba(0, 0, 0, .16);
   --warn-bg: #fff4ce;
   --warn-icon: #9d5d00;
   --paused: #c57a00;
@@ -42,7 +42,7 @@
   --divider: rgba(255, 255, 255, .08);
   --solid: #202020;
   --flyout: #2c2c2c;
-  --flyout-border: rgba(0, 0, 0, .4);
+  --flyout-border: rgba(255, 255, 255, .16);
   --warn-bg: #433519;
   --warn-icon: #fce100;
   --paused: #fce100;
@@ -158,7 +158,8 @@ button, input { font: inherit; color: inherit; }
   height: 32px; padding: 0 10px; border-radius: var(--radius); background: var(--control);
   border: 1px solid var(--control-border); border-bottom-color: var(--control-border-strong); min-width: 0;
 }
-/* The drop-down list: a button that shows the value, and a list drawn over the page. */
+/* The drop-down list: a button that shows the value, and a list drawn over the page. The list has a thin
+   edge and no shadow: over the dark cards a shadow reads as a dirty halo. */
 .select {
   min-width: 200px; max-width: 280px; padding-right: 32px; text-align: left; flex: none;
   background-image: var(--chevron); background-repeat: no-repeat; background-position: right 10px center; background-size: 12px;
@@ -167,7 +168,7 @@ button, input { font: inherit; color: inherit; }
 .select-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .listbox {
   position: fixed; z-index: 10; overflow-y: auto; padding: 4px; max-width: min(360px, calc(100vw - 16px));
-  background: var(--flyout); border: 1px solid var(--flyout-border); border-radius: 8px; box-shadow: 0 8px 16px rgba(0, 0, 0, .14);
+  background: var(--flyout); border: 1px solid var(--flyout-border); border-radius: 8px;
 }
 .option {
   position: relative; min-height: 32px; padding: 6px 12px; border-radius: var(--radius);
@@ -295,7 +296,7 @@ kbd {
 @media (forced-colors: active) {
   html, body { background: Canvas; }
   .card, .banner, .screen, .chip, kbd, .listbox { border-color: CanvasText; }
-  .listbox { background: Canvas; box-shadow: none; }
+  .listbox { background: Canvas; }
   .option[aria-selected="true"] { background: Canvas; }
   .option.active, .option[aria-selected="true"].active { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .option[aria-selected="true"]::before { forced-color-adjust: none; background: Highlight; }

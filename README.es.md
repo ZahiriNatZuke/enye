@@ -98,7 +98,7 @@ HTML, CSS y JavaScript sin paquetes, que solo vive mientras está abierta).
 
 Enye está en sus primeras versiones públicas. Está probada en Windows 11. Cada cambio se corre además de forma
 automática en Windows Server 2022, que es de la generación de Windows 10; en un Windows 10 de escritorio no se ha
-probado. Todavía no hay instalador ni actualización automática. Los límites conocidos están en
+probado. Las actualizaciones se ofrecen en la ventana de configuración y solo se instalan si tú quieres. Los límites conocidos están en
 [Solución de problemas](https://github.com/ZahiriNatZuke/enye/wiki/Solución-de-problemas).
 
 ## Contribuir y seguridad

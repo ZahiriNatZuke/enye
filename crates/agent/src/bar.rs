@@ -350,6 +350,20 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: usize, lparam: i
     }
 }
 
+/// The normal arrow of the system; it is shared and never freed.
+fn arrow() -> HANDLE {
+    const IDC_ARROW: usize = 32512;
+    // SAFETY: a cursor of the system, named by its number as documented.
+    unsafe { LoadCursorW(0, IDC_ARROW as *const u16) }
+}
+
+/// The bar window shows the normal arrow under the mouse (self-test).
+pub fn has_arrow() -> bool {
+    const GCLP_HCURSOR: i32 = -12;
+    // SAFETY: plain query on our own window.
+    handle().is_some_and(|hwnd| arrow() != 0 && unsafe { GetClassLongPtrW(hwnd, GCLP_HCURSOR) } == arrow() as usize)
+}
+
 pub fn create() -> bool {
     let rounded = windows_11();
     let class = wide(CLASS);
@@ -364,7 +378,8 @@ pub fn create() -> bool {
             cbWndExtra: 0,
             hInstance: instance,
             hIcon: 0,
-            hCursor: 0,
+            // Without a cursor of its own Windows leaves the one of a program that is starting: the busy one.
+            hCursor: arrow(),
             hbrBackground: 0,
             lpszMenuName: std::ptr::null(),
             lpszClassName: class.as_ptr(),
@@ -475,6 +490,23 @@ fn caret_monitor(caret: Rect) -> Option<(RECT, u32)> {
     place::usable(caret, to_rect(whole)).then_some((work, dpi))
 }
 
+/// What stands for the caret when a program only says where its text field is.
+pub fn field_as_caret(field: Rect) -> Option<Rect> {
+    let (_, whole, _) = monitor_metrics(unsafe {
+        // SAFETY: a valid rectangle of ours.
+        MonitorFromRect(
+            &RECT {
+                left: field.left,
+                top: field.top,
+                right: field.right,
+                bottom: field.bottom,
+            },
+            MONITOR_DEFAULTTONEAREST,
+        )
+    });
+    place::field_as_caret(field, to_rect(whole))
+}
+
 /// The caret is one the bar can be placed next to.
 pub fn believable(caret: Rect) -> bool {
     caret_monitor(caret).is_some()
@@ -551,7 +583,7 @@ pub fn show(chars: Vec<String>, selected: Option<usize>, look: Look, caret: Opti
             None => (x, y),
         };
         let (x, y) = match avoid {
-            Some(panel) => place::clear_of((x, y), (w, h), panel, to_rect(work), bar.px(8.0)),
+            Some(panel) => place::clear_of((x, y), (w, h), panel, caret, to_rect(work), bar.px(8.0)),
             None => (x, y),
         };
         Some((

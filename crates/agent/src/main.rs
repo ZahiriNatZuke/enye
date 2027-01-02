@@ -5,6 +5,7 @@ mod app;
 mod bar;
 mod caret;
 mod selftest;
+mod uia;
 mod win;
 
 fn main() {

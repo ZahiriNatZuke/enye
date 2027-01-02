@@ -111,6 +111,8 @@ pub struct Config {
     pub theme: Theme,
     /// Show the icon in the notification area. Without it Enye keeps working.
     pub tray_icon: bool,
+    /// The settings window asks GitHub for a newer version when it opens.
+    pub check_updates: bool,
 }
 
 impl Default for Config {
@@ -139,6 +141,7 @@ impl Default for Config {
             language: Language::Auto,
             theme: Theme::Auto,
             tray_icon: true,
+            check_updates: true,
         }
     }
 }

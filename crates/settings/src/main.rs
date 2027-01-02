@@ -1,6 +1,8 @@
 //! Settings window of Enye. It edits the configuration file and tells the agent to reload it.
 #![windows_subsystem = "windows"]
 
+mod updates;
+
 use std::path::PathBuf;
 
 use enye_core::config::{self, Config};
@@ -364,14 +366,36 @@ fn start_agent() -> bool {
     agent_path().is_some_and(|path| std::process::Command::new(path).spawn().is_ok())
 }
 
-/// Opens the guide in the default browser, through the system's own `explorer.exe`.
-#[tauri::command]
-fn open_guide() -> bool {
+/// Opens one of the two addresses of this program in the default browser, through the system's own `explorer.exe`.
+fn open_address(address: &'static str) -> bool {
     let Some(root) = std::env::var_os("SystemRoot") else { return false };
     std::process::Command::new(PathBuf::from(root).join("explorer.exe"))
-        .arg(GUIDE_URL)
+        .arg(address)
         .spawn()
         .is_ok()
+}
+
+#[tauri::command]
+fn open_guide() -> bool {
+    open_address(GUIDE_URL)
+}
+
+#[tauri::command]
+fn open_releases() -> bool {
+    open_address(updates::RELEASES_PAGE)
+}
+
+/// Both wait for the network, so they run outside the thread that draws the window.
+#[tauri::command(async)]
+fn find_update() -> Result<updates::Found, String> {
+    updates::find()
+}
+
+#[tauri::command(async)]
+fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    updates::install()?;
+    app.exit(0);
+    Ok(())
 }
 
 /// The window was minimised and has nothing unsaved: with Enye running and its icon in the
@@ -396,6 +420,25 @@ fn set_window_theme(window: tauri::WebviewWindow, theme: String) {
     let _ = window.set_theme(theme);
 }
 
+/// The window was already shown: it is done once, so that a late call never brings back one that was
+/// minimised since.
+static REVEALED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// How long the page may take to be drawn before the window is shown anyway.
+const REVEAL_LIMIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+fn reveal(window: &tauri::WebviewWindow) {
+    if !REVEALED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// The page is drawn, with its theme: now the window can be seen.
+#[tauri::command]
+fn page_ready(window: tauri::WebviewWindow) {
+    reveal(&window);
+}
+
 fn main() {
     sys::load_libraries_from_the_system_only();
     // One window per configuration: two would overwrite each other's changes. The second one
@@ -416,10 +459,23 @@ fn main() {
         return;
     }
     let tag = sys::settings_tag(&config::config_dir());
-    if !sys::single_instance(&format!("Local\\EnyeSettings-{tag:016x}")) {
+    let name = format!("Local\\EnyeSettings-{tag:016x}");
+    let mut alone = sys::single_instance(&name);
+    // After an update the window that installed it is still ending: it is waited for, not brought back.
+    if std::env::args().nth(1).as_deref() == Some(updates::UPDATED) {
+        for _ in 0..100 {
+            if alone {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            alone = sys::single_instance(&name);
+        }
+    }
+    if !alone {
         sys::show_settings_window(tag);
         return;
     }
+    updates::clean_up();
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             load_state,
@@ -436,7 +492,11 @@ fn main() {
             quit_agent,
             close_to_tray,
             open_guide,
-            set_window_theme
+            set_window_theme,
+            page_ready,
+            open_releases,
+            find_update,
+            install_update
         ])
         .on_window_event(|window, event| {
             // Minimising asks the page, which knows whether something is still unsaved or half typed.
@@ -451,6 +511,8 @@ fn main() {
             // the browser engine keeps its own files next to the program too.
             let window = app.config().app.windows.first().ok_or("no window is configured")?;
             let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), window)?
+                // Seen only once its page is drawn: its background is translucent, and an empty one flickers.
+                .visible(false)
                 // The window shows its own page and nothing else: it never goes anywhere.
                 .on_navigation(|url| matches!(url.scheme(), "tauri" | "about") || url.host_str() == Some("tauri.localhost"));
             if config::is_portable() {
@@ -461,6 +523,11 @@ fn main() {
             if let Ok(hwnd) = built.hwnd() {
                 sys::mark_settings_window(hwnd.0 as isize, tag);
             }
+            // A page that fails to start must not leave a program running with no window.
+            std::thread::spawn(move || {
+                std::thread::sleep(REVEAL_LIMIT);
+                reveal(&built);
+            });
             Ok(())
         })
         .run(tauri::generate_context!())

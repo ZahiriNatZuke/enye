@@ -34,11 +34,14 @@ Un programa que escucha el teclado merece una explicación clara de lo que hace.
 - Solo abre otros procesos con el permiso de leer la ruta de su ejecutable, nunca su memoria. Como administrador abre
   además el proceso que dibuja el escritorio, para tomar prestados sus permisos normales, y el de otro Enye en marcha,
   para saber si tiene permisos de administrador.
-- No tiene telemetría, ni informes de fallos, ni actualización automática.
+- No tiene telemetría, ni informes de fallos, y nada se instala sin que pulses **Actualizar**.
 
 La ventana de configuración (`enye-settings.exe`) es un programa aparte que solo corre mientras está abierta. Está
-hecha con Tauri y el runtime WebView2 de Windows, carga solo sus propios ficheros y el código de Enye no hace
-peticiones a internet. WebView2 es el motor de navegador de Microsoft y puede hacer conexiones por su cuenta (por
+hecha con Tauri y el runtime WebView2 de Windows, carga solo sus propios ficheros y hace un solo
+tipo de petición: al abrirse, o cuando pulsas **Buscar actualizaciones**, le pregunta a GitHub cuál es la última
+versión, con el `curl.exe` de Windows y sin nada sobre ti ni tu PC. Se apaga en **Acerca de → Buscar al abrir esta
+ventana**. Una actualización solo se usa si lleva la firma de las versiones publicadas para esa versión y ese fichero.
+WebView2 es el motor de navegador de Microsoft y puede hacer conexiones por su cuenta (por
 ejemplo para actualizar sus componentes); Enye lo arranca con la red de fondo apagada, pero no puede prometer por él.
 
 ## Cómo se construye

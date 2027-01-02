@@ -1,4 +1,4 @@
-# Checks install.ps1 from start to finish: a first install, an update that keeps the previous program, a
+# Checks install.ps1 from start to finish: a first install, an update that leaves nothing of the previous program, a
 # failure halfway that puts the previous program back, and an uninstall.
 # It installs into throwaway folders, but it stops any Enye that is running, so it is meant for a machine that
 # is itself thrown away afterwards (the CI runner): it refuses to run anywhere else unless -Here is given.
@@ -42,9 +42,13 @@ try {
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $menu 'Enye.lnk'))
     Check 'the Start menu entry starts Enye and shows its settings' ($link.TargetPath -eq "$target\enye.exe" -and $link.Arguments -eq '--open') "$($link.TargetPath) $($link.Arguments)"
 
+    $list = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Enye'
+    $entry = Get-ItemProperty $list -ErrorAction SilentlyContinue
+    Check 'Windows lists it with its publisher and version' ($entry.Publisher -eq 'Enye' -and $entry.DisplayVersion -eq (Get-Item "$target\enye.exe").VersionInfo.ProductVersion) "$($entry.Publisher) $($entry.DisplayVersion)"
+
     Set-Content "$target\from-before.txt" 'the program that was installed'
     $said = Install 'NoStart'
-    Check 'an update keeps the previous program aside' ((Test-Path "$target.previous\from-before.txt") -and (Test-Path "$target\enye.exe") -and -not (Test-Path "$target\from-before.txt")) $said
+    Check 'an update leaves nothing of the previous program' (-not (Test-Path "$target.previous") -and -not (Test-Path "$target.new") -and (Test-Path "$target\enye.exe") -and -not (Test-Path "$target\from-before.txt")) $said
 
     # A program that cannot be moved must not leave the folder half replaced. Here a file of it is held open the
     # way a program that is still running holds it: it can be read and run, and its folder cannot be renamed.
@@ -54,7 +58,15 @@ try {
     Check 'a failure halfway puts the previous program back and says so' ((Test-Path "$target\from-before.txt") -and (Test-Path "$target\enye.exe") -and $said -match 'previous one was put back') $said
     Check 'and no Enye was left running by a check that asked for none' (-not (Get-Process enye -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$root\*" }))
 
+    # A portable copy unzipped in that same place: its settings are inside the folder.
+    New-Item -ItemType Directory "$target\data" | Out-Null
+    Set-Content "$target\portable" ''; Set-Content "$target\data\config.json" 'mine'
+    $said = (Install 'NoStart') + (Install 'Uninstall')
+    Check 'a portable copy and its settings are left alone' ((Get-Content "$target\data\config.json" -ErrorAction SilentlyContinue) -eq 'mine' -and $said -match 'Nothing was changed') $said
+    Remove-Item "$target\portable", "$target\data" -Recurse -Force
+
     $said = Install 'Uninstall'
+    Check 'and the entry of the list of installed programs' (-not (Test-Path $list))
     Check 'uninstalling removes the program, what it kept aside and the Start menu entry' (-not (Test-Path $target) -and -not (Test-Path "$target.previous") -and -not (Test-Path "$target.new") -and -not (Test-Path (Join-Path $menu 'Enye.lnk'))) $said
 
     # The copy that is to be run as administrator: from the release zip into Program Files. It writes in the real

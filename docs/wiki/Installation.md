@@ -43,8 +43,12 @@ that path could later hold a different program.
 
 ## Update
 
-Exit Enye from the tray icon (or with **Exit Enye** in the settings, if you hid the icon), replace `enye.exe` and
-`enye-settings.exe` with the new ones and start it again. Your settings are kept. There is no automatic update.
+From 0.4.0, **About → Check for updates** downloads the new version, checks its signature, puts it in place of the one you
+have and opens it. Your settings are kept and the previous version is removed. A copy installed for all users is
+updated by an administrator, with the installer.
+
+By hand: exit Enye from the tray icon (or with **Exit Enye** in the settings, if you hid the icon), replace `enye.exe` and
+`enye-settings.exe` with the new ones and start it again. Your settings are kept.
 
 If the settings window warns that the Enye that is running is from an older version, press **Restart Enye**.
 

@@ -1,6 +1,7 @@
 # Copies Enye to %LOCALAPPDATA%\Programs\Enye for the current user (no administrator), adds it to the Start
 # menu and starts it. By default it takes dist\Enye (made by package.ps1); -Source points at another folder,
-# for example the unzipped release. The previous program folder is kept as Enye.previous.
+# for example the unzipped release. The previous program is removed once the
+# new one runs, and the settings of the user are never touched.
 # If anything fails halfway, the previous program is put back and started again: Enye is never left stopped.
 # -Uninstall stops Enye and removes the program folder, the Start menu entry, the start-with-Windows entry and
 # the cache of the settings window; -Purge also removes the configuration in %APPDATA%\Enye.
@@ -192,6 +193,7 @@ $source = if ($Source) { (Resolve-Path -LiteralPath $Source).Path } else { Join-
 $target = Join-Path $env:LOCALAPPDATA 'Programs\Enye'
 $agent = Join-Path $target 'enye.exe'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$listKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Enye'
 $approvedKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
 $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Enye.lnk'
 $programs = 'enye.exe', 'enye-settings.exe'
@@ -208,10 +210,16 @@ function Stop-Enye {
     Get-Installed | Stop-Process -Force
 }
 
+# A portable copy keeps the settings of the user inside its own folder, and this script replaces or removes that folder.
+if ((Test-Path -LiteralPath (Join-Path $target 'portable')) -and -not $Purge) {
+    throw "$target holds a portable Enye, with its settings inside. Move that folder elsewhere and run this again. Nothing was changed."
+}
+
 if ($Uninstall) {
     Stop-Enye
     Remove-ItemProperty -Path $runKey -Name 'Enye' -ErrorAction SilentlyContinue
     Remove-ItemProperty -Path $approvedKey -Name 'Enye' -ErrorAction SilentlyContinue
+    Remove-Item -Path $listKey -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $shortcut -Force -ErrorAction SilentlyContinue
     foreach ($folder in $target, "$target.previous", "$target.new", (Join-Path $env:LOCALAPPDATA 'dev.enye.settings')) {
         if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
@@ -235,6 +243,8 @@ foreach ($name in $programs) { Copy-Item -LiteralPath (Join-Path $source $name) 
 # A folder unzipped from a download carries the "came from the internet" mark, which makes Windows ask
 # before running a program. The installed copies do not carry it. This script checks nothing about the
 # programs: verify the download first, as the guide says.
+# This script goes along, for the "Uninstall" of the list of installed programs.
+Copy-Item -LiteralPath $PSCommandPath -Destination (Join-Path $staged 'install.ps1') -Force
 Get-ChildItem -LiteralPath $staged -File | ForEach-Object { Unblock-File -LiteralPath $_.FullName }
 
 $wasRunning = [bool](Get-Installed | Where-Object { $_.ProcessName -eq 'enye' })
@@ -254,6 +264,21 @@ catch {
     throw "Enye could not be installed and the previous one was put back: $($_.Exception.Message)"
 }
 
+# The list of installed programs of Windows: who publishes it, which version it is and how to remove it.
+try {
+    New-Item -Path $listKey -Force | Out-Null
+    $powershell = Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\v1.0\powershell.exe'
+    $entry = @{
+        DisplayName = 'Enye'; Publisher = 'Enye'; DisplayIcon = $agent; InstallLocation = $target
+        DisplayVersion = (Get-Item -LiteralPath $agent).VersionInfo.ProductVersion
+        URLInfoAbout = 'https://github.com/ZahiriNatZuke/enye'
+        UninstallString = "`"$powershell`" -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $target 'install.ps1')`" -Uninstall"
+    }
+    foreach ($name in $entry.Keys) { Set-ItemProperty -Path $listKey -Name $name -Value $entry[$name] }
+    foreach ($name in 'NoModify', 'NoRepair') { Set-ItemProperty -Path $listKey -Name $name -Value 1 -Type DWord }
+}
+catch { Write-Warning "Enye could not be added to the list of installed programs: $($_.Exception.Message)" }
+
 # Start menu: opening Enye from there starts it if needed and shows its settings, which is also the way back
 # to them when the icon next to the clock is hidden.
 try {
@@ -266,6 +291,8 @@ try {
 }
 catch { Write-Warning "The Start menu entry could not be created: $($_.Exception.Message)" }
 
+# The previous program is only worth keeping while the new one has not been seen running.
+$works = $true
 if (-not $NoStart) {
     Start-Process -FilePath $agent
     Start-Sleep -Milliseconds 800
@@ -273,5 +300,13 @@ if (-not $NoStart) {
     $elsewhere = $running | Where-Object { $_.Path -ne $agent }
     if ($elsewhere) { Write-Warning "Another copy of Enye is still running from $($elsewhere[0].Path). Close it and start $agent." }
     elseif (-not $running) { Write-Warning "Enye was copied but did not start. Run $agent." }
+    $works = $running -and -not $elsewhere
+}
+if (Test-Path -LiteralPath $previous) {
+    if ($works) {
+        try { Remove-Item -LiteralPath $previous -Recurse -Force }
+        catch { Write-Warning "The previous version could not be removed: it is in $previous and can be deleted. $($_.Exception.Message)" }
+    }
+    else { Write-Warning "The previous version is kept in $previous until the next update." }
 }
 "Enye installed in $target"

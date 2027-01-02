@@ -82,9 +82,11 @@ muestra con el signo que escriben en el teclado que tienes puesto. Las letras y 
 ## La barra sale lejos de donde escribo
 
 Enciende **Configuración → Barra → Barra junto al cursor de texto**. Hay programas que no dicen dónde está el cursor
-(la búsqueda del menú Inicio, algunos juegos y aplicaciones con dibujo propio): en esos la barra sale en la posición
-fija. Sobre el menú Inicio y su panel de búsqueda la barra se coloca justo encima del panel, porque Windows dibuja
-esos paneles por encima de cualquier ventana.
+(algunos juegos y aplicaciones con dibujo propio): en esos la barra sale en la posición fija.
+
+En el menú Inicio y en la búsqueda de la barra de tareas la barra no puede ir encima de la línea: Windows dibuja esos
+paneles y la barra de tareas por encima de cualquier ventana y la taparía. Sale pegada al panel, por el lado más
+cercano al cursor.
 
 ## La ventana de configuración no abre
 

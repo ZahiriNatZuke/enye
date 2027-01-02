@@ -33,7 +33,7 @@ let openList = null;
 let renderWhenListCloses = false;
 /** Things that live only while the window is open: open lists, messages, what to focus next. */
 let transient = {
-  picker: null, importMessage: "", importConfirm: false, customKey: "a", error: "", notes: {}, undo: null, starting: false, focus: null, text: null,
+  update: {}, picker: null, importMessage: "", importConfirm: false, customKey: "a", error: "", notes: {}, undo: null, starting: false, focus: null, text: null,
   drafts: {}, saveFailed: "", unapplied: false, added: null, holdBefore: "space",
 };
 
@@ -708,7 +708,9 @@ const pages = {
     const ask = on => { transient.importConfirm = on; transient.focus = on ? "import-cancel" : "import"; render(); };
     return [
       el("div", { class: "group" },
-        card("Enye", `${t("version")} ${state.version}`, null),
+        card("Enye", [`${t("version")} ${state.version}`, transient.update.note && ` · ${t(transient.update.note)}`].filter(Boolean).join(""),
+          el("button", { class: "button", "data-fid": "find-update", disabled: transient.update.busy, onclick: () => findUpdate(true) }, t("updateFind"))),
+        toggleCard("checkUpdates", "updateAuto", t("updateAutoDesc")),
         card(t("guide"), t("guideDesc"), action("guide", t("open"), openGuide)),
         state.powertoysFound && card(t("importTitle"), confirming ? t("importConfirm") : transient.importMessage || t("importDesc"), confirming
           ? [el("button", { class: "button accent", "data-fid": "import-replace", onkeydown: once, onclick: importPowerToys }, t("importReplace")),
@@ -731,6 +733,52 @@ const pages = {
     ];
   },
 };
+
+// ---- Updates ---------------------------------------------------------------
+
+/** What was found, over every page, until it is installed or put off. */
+function updateBanner() {
+  const { version, busy, failed, wait } = transient.update;
+  if (!version) return null;
+  const text = busy ? t("updateBusy") : failed ? t("updateFailed") : wait ? t("updateWait") : t("updateFound")(version);
+  return el("div", { class: "banner quiet", role: "status" }, icon("info"), el("div", { class: "banner-text" }, text), !busy && [
+    action("update-later", t("updateLater"), () => { transient.update = {}; transient.focus = "@page"; render(); }),
+    failed ? action("update-page", t("updatePage"), async () => { if (!(await invoke("open_releases"))) fail("actionError"); })
+      : action("update-now", t("updateNow"), installUpdate, true),
+  ]);
+}
+
+/** `asked`: the person pressed the button, so "nothing new" and a failure are said too. */
+async function findUpdate(asked) {
+  if (transient.update.busy || transient.update.version) return;
+  transient.update = { note: asked ? "updateLooking" : "" };
+  if (asked) render();
+  try {
+    const { version } = await invoke("find_update");
+    transient.update = { version, note: version || !asked ? "" : "updateNone" };
+  } catch {
+    transient.update = { note: asked ? "updateNoAnswer" : "" };
+  }
+  if (asked && transient.update.note) announce(t(transient.update.note));
+  if (asked || transient.update.version) render();
+}
+
+async function installUpdate() {
+  const { version } = transient.update;
+  // The window closes at the end: nothing half typed or unsaved may be lost with it.
+  if (pendingWork()) {
+    transient.update = { version, wait: true };
+    return render();
+  }
+  transient.update = { version, busy: true };
+  render();
+  try {
+    await invoke("install_update");
+  } catch {
+    transient.update = { version, failed: true };
+    render();
+  }
+}
 
 // ---- Actions ---------------------------------------------------------------
 
@@ -917,10 +965,12 @@ async function importPowerToys() {
   render();
 }
 
+/** Something that closing the window now would lose. */
+const pendingWork = () => saving || unsaved || transient.saveFailed || state.configUnreadable || Object.keys(transient.drafts).length > 0;
+
 /** Minimising closes the window and leaves Enye in the notification area, unless something here still needs the user. */
 window.enyeMinimized = async () => {
-  const busy = saving || unsaved || transient.saveFailed || transient.undo || transient.importConfirm || state.configUnreadable || Object.keys(transient.drafts).length > 0;
-  if (busy) return;
+  if (pendingWork() || transient.undo || transient.importConfirm || transient.update.busy) return;
   try {
     await invoke("close_to_tray");
   } catch {
@@ -998,6 +1048,8 @@ function render() {
         el("div", { class: "brand-state" }, el("span", { class: "dot" + dot }), status))),
     ...PAGES.slice(0, 5).map(navItem), el("div", { class: "nav-spacer" }), navItem("about"));
   const main = document.getElementById("page");
+  // Nothing can be changed while an update is being installed: the window is about to close.
+  main.inert = nav.inert = Boolean(transient.update.busy);
   const scroll = main.scrollTop;
   const closeError = () => { transient.error = ""; transient.focus = "@page"; render(); };
   // Settings that could not be read are not shown as if they were the user's: nothing here may be saved over them.
@@ -1006,6 +1058,7 @@ function render() {
     : [
       transient.saveFailed && el("div", { class: "banner error", role: "alert" }, icon("error"),
         el("div", { class: "banner-text" }, `${t("saveError")} (${transient.saveFailed})`), action("retry-save", t("retry"), () => { transient.focus = "@page"; save(); })),
+      updateBanner(),
       transient.error && el("div", { class: "banner error", role: "alert" }, icon("error"), el("div", { class: "banner-text" }, transient.error),
         el("button", { class: "icon-button", "data-fid": "close-error", title: t("close"), "aria-label": t("close"), onclick: closeError }, icon("close"))),
       // The undo of a change made on another page stays within reach.
@@ -1020,7 +1073,7 @@ function render() {
 
 async function boot() {
   state = await invoke("load_state");
-  invoke("set_window_theme", { theme: state.config.theme });
+  await invoke("set_window_theme", { theme: state.config.theme });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
   narrow.addEventListener("change", render);
   window.addEventListener("focus", () => { refresh(); pollAgent(); });
@@ -1035,6 +1088,10 @@ async function boot() {
   }, true);
   setInterval(() => pollAgent(), 1000);
   render();
+  // The window is hidden until now. Asking for a size makes the browser lay the page out first.
+  document.body.getBoundingClientRect();
+  await invoke("page_ready");
+  if (state.config.checkUpdates && !state.configUnreadable) findUpdate(false);
 }
 
 boot();

@@ -5,6 +5,30 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-02
+
+### Added
+
+- **Check for updates**, in the settings window: when it opens (it can be turned off) or with a button in About. It
+  downloads the new version only when asked, checks its signature, replaces the programs and opens again. If anything
+  fails everything stays as it was. `enye.exe` still has no network code.
+- The programs say who publishes them, and the installer adds Enye to the list of installed programs of Windows, with
+  its version and its uninstall.
+
+### Fixed
+
+- **The bar next to the text cursor now works in many more programs**: File Explorer, the search of Windows, Telegram,
+  WhatsApp and others that only tell where the cursor is through UI Automation, the newer accessibility of Windows. It
+  is asked when the two older ways give no answer, for the position only and never for the text. As before, an Enye
+  that runs as administrator asks nothing of other programs.
+- In the Start menu and the search of the taskbar the bar shows beside the panel, on the side closest to the cursor,
+  and no longer far above. It cannot be over the line: Windows draws those panels above every window.
+- With the mouse over the bar the pointer is the normal arrow, not the busy one.
+- The settings window no longer opens empty and flickering: it shows once its page is drawn.
+- Updating with the installer no longer leaves the previous version in a folder aside: it is removed once the new one
+  runs. The settings are not touched, as before.
+- The drop-down lists of the settings window lose the shadow that looked like a dirty halo on the dark theme.
+
 ## [0.3.0] - 2027-01-02
 
 Enye can run as administrator, to work inside windows that run as administrator, without lending those rights to

@@ -44,9 +44,12 @@ interruptor no está disponible, porque esa ruta podría contener más adelante 
 
 ## Actualizar
 
-Sal de Enye desde el icono de la bandeja (o con **Cerrar Enye** en la configuración, si ocultaste el icono), sustituye
-`enye.exe` y `enye-settings.exe` por los nuevos y vuelve a arrancarlo. La configuración se conserva. No hay
-actualización automática.
+Desde la 0.4.0, **Acerca de → Buscar actualizaciones** descarga la versión nueva, comprueba su firma, la pone en el lugar
+de la que tienes y la abre. La configuración se conserva y la versión anterior se borra. Una copia instalada para todos
+los usuarios la actualiza un administrador, con el instalador.
+
+A mano: sal de Enye desde el icono de la bandeja (o con **Cerrar Enye** en la configuración, si ocultaste el icono), sustituye
+`enye.exe` y `enye-settings.exe` por los nuevos y vuelve a arrancarlo. La configuración se conserva.
 
 Si la ventana de configuración avisa de que el Enye en marcha es de una versión anterior, pulsa **Reiniciar Enye**.
 

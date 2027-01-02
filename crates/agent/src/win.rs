@@ -290,6 +290,8 @@ pub struct PROCESS_MEMORY_COUNTERS_EX {
 
 #[link(name = "user32")]
 extern "system" {
+    pub fn GetClassLongPtrW(hwnd: HWND, index: i32) -> usize;
+    pub fn LoadCursorW(instance: HANDLE, name: *const u16) -> HANDLE;
     pub fn RegisterClassExW(class: *const WNDCLASSEXW) -> u16;
     pub fn CreateWindowExW(
         ex_style: u32,

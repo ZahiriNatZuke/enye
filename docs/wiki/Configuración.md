@@ -50,7 +50,7 @@ posición en un teclado de EE. UU. (`comma`, `period`, `semicolon`…).
 
 | Opción | Qué hace |
 | --- | --- |
-| Barra junto al cursor de texto | La barra sale justo encima de la línea en la que escribes, o debajo si arriba no cabe. Apagada por defecto. En los programas que no dicen dónde está el cursor (la búsqueda del menú Inicio, por ejemplo) sale en la posición fija |
+| Barra junto al cursor de texto | La barra sale justo encima de la línea en la que escribes, o debajo si arriba no cabe. Apagada por defecto. En la búsqueda de Windows sale pegada al panel, lo más cerca posible de la línea. En los programas que no dicen dónde está el cursor sale en la posición fija |
 | Posición de la barra | Uno de nueve sitios en el monitor de la ventana en la que escribes. Con la opción anterior encendida es la posición de reserva |
 | Tamaño de la barra | Pequeña, mediana o grande. La mediana es la de siempre; la pequeña estorba menos y la grande se lee mejor |
 | Ordenar por uso | Ofrece primero los caracteres que más eliges. Al desactivarlo se borra lo aprendido |
@@ -58,8 +58,8 @@ posición en un teclado de EE. UU. (`comma`, `period`, `semicolon`…).
 | Mostrar el código Unicode | Muestra el código del carácter seleccionado debajo de la barra |
 
 Para saber dónde está el cursor, Enye primero le pregunta a Windows, que responde al instante en los programas
-clásicos. Los navegadores y los programas hechos con ellos dibujan su propio cursor: a esos les pregunta por
-accesibilidad desde un segundo hilo, mientras la barra ya está en pantalla en su posición fija, y la mueve si la
+clásicos. Los navegadores, el Explorador de archivos, la búsqueda de Windows, Telegram o WhatsApp dibujan su propio
+cursor: a esos les pregunta por accesibilidad desde un segundo hilo, mientras la barra ya está en pantalla en su posición fija, y la mueve si la
 respuesta llega a tiempo. Ninguna tecla espera por esa respuesta.
 
 ## Juegos y aplicaciones
